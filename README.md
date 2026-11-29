@@ -27,6 +27,8 @@ Navegador ──HTTPS──► Caddy (TLS local) ──────────�
 - **MQTT** con autenticación y ACL por cliente. Las contraseñas se generan aleatoriamente en `.env` (permisos 600).
 - **Panel web**:
   - Contraseñas con Argon2.
+  - **Verificación en dos pasos (TOTP)** opcional por usuario, con QR para Aegis o Google Authenticator. Los códigos ya usados se rechazan.
+  - Cambio de contraseña desde el panel, que cierra todas las sesiones abiertas.
   - Sesiones en una cookie `HttpOnly`, `Secure` y `SameSite=Strict`, guardadas como hash.
   - Bloqueo tras 5 intentos fallidos.
   - Protección contra CSRF (cabecera obligatoria) y comprobación de `Origin` en el WebSocket.
@@ -79,6 +81,7 @@ Se definen en [`config/automations.yaml`](config/automations.yaml), que está co
 ```bash
 docker compose logs -f backend                                    # ver logs
 docker compose run --rm --no-deps backend python -m app.cli set-password admin   # restablecer contraseña
+docker compose run --rm --no-deps backend python -m app.cli reset-2fa admin      # quitar 2FA (móvil perdido)
 docker compose pull && docker compose up -d --build                # actualizar
 ```
 
@@ -105,5 +108,6 @@ cd backend && pip install -r requirements.txt pytest && python -m pytest -q
 - [ ] TLS en MQTT (8883) para dispositivos Wi-Fi
 - [ ] Editor de automatizaciones y escenas en el panel
 - [ ] Histórico de sensores y consumo eléctrico (gráficas)
-- [ ] Notificaciones (ntfy autoalojado) y 2FA (TOTP)
+- [x] 2FA (TOTP)
+- [ ] Notificaciones (ntfy autoalojado)
 - [ ] Copias de seguridad automáticas

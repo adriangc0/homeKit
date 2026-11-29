@@ -4,7 +4,7 @@ import logging
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
@@ -83,12 +83,13 @@ async def security(request: Request, call_next):
 class LoginIn(BaseModel):
     username: str = Field(max_length=64)
     password: str = Field(max_length=256)
+    code: str | None = Field(default=None, max_length=8)
 
 
 @app.post("/api/auth/login")
 def login(body: LoginIn, request: Request, response: Response):
     ip = request.client.host if request.client else "?"
-    token, user = auth.login(body.username, body.password, ip)
+    token, user = auth.login(body.username, body.password, ip, body.code)
     response.set_cookie(auth.COOKIE, token, max_age=settings.session_hours * 3600, httponly=True,
                         secure=settings.cookie_secure, samesite="strict", path="/")
     db.audit(user["username"], "login", ip)
@@ -105,6 +106,58 @@ def logout(request: Request, response: Response):
 @app.get("/api/me")
 def me(user: dict = Depends(auth.current_user)):
     return user
+
+
+# ---------- Mi cuenta: contraseña y 2FA ----------
+Code = Annotated[str, Field(pattern=r"^\d{6}$")]
+
+
+class PasswordIn(BaseModel):
+    old: str = Field(max_length=256)
+    new: str = Field(min_length=10, max_length=256)
+
+
+class CodeIn(BaseModel):
+    code: Code
+
+
+class DisableTotpIn(BaseModel):
+    password: str = Field(max_length=256)
+    code: Code
+
+
+def _account(fn, *args):
+    try:
+        return fn(*args)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/me/password")
+def change_password(body: PasswordIn, response: Response, user: dict = Depends(auth.current_user)):
+    _account(auth.change_password, user["id"], body.old, body.new)
+    db.audit(user["username"], "password_change")
+    response.delete_cookie(auth.COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.post("/api/me/totp/setup")
+def totp_setup(user: dict = Depends(auth.current_user)):
+    return _account(auth.totp_setup, user["id"], user["username"])
+
+
+@app.post("/api/me/totp/enable")
+def totp_enable(body: CodeIn, user: dict = Depends(auth.current_user)):
+    _account(auth.totp_enable, user["id"], body.code)
+    db.audit(user["username"], "2fa_enabled")
+    return {"ok": True}
+
+
+@app.post("/api/me/totp/disable")
+def totp_disable(body: DisableTotpIn, user: dict = Depends(auth.current_user)):
+    _account(auth.totp_disable, user["id"], body.password, body.code)
+    db.audit(user["username"], "2fa_disabled")
+    return {"ok": True}
 
 
 # ---------- Dispositivos ----------
@@ -172,7 +225,7 @@ class UserIn(BaseModel):
 
 @app.get("/api/users")
 def list_users(_: dict = Depends(auth.require_admin)):
-    return [dict(r) for r in db.q("SELECT id,username,role,created FROM users ORDER BY username")]
+    return [dict(r) for r in db.q("SELECT id,username,role,created,totp_enabled FROM users ORDER BY username")]
 
 
 @app.post("/api/users")

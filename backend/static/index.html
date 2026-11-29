@@ -13,6 +13,8 @@
     <h1>🏠 HomeKit</h1>
     <input name="username" placeholder="Usuario" autocomplete="username" required>
     <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+    <input name="code" id="login-code" placeholder="Código 2FA (6 dígitos)" inputmode="numeric"
+           autocomplete="one-time-code" pattern="\d{6}" maxlength="6" hidden>
     <button>Entrar</button>
     <p id="login-error" class="error"></p>
   </form>
@@ -32,6 +34,35 @@
 
     <h2>Automatizaciones <button id="reload" class="small" hidden>Recargar archivo</button></h2>
     <ul id="automations" class="list"></ul>
+
+    <h2>Mi cuenta</h2>
+    <div class="panel">
+      <h3>Verificación en dos pasos (2FA)</h3>
+      <p id="totp-status"></p>
+      <button id="totp-start" hidden>Activar 2FA</button>
+      <div id="totp-setup" hidden>
+        <p>Escanea el código con tu app de autenticación (Aegis, Google Authenticator, 2FAS…) o introduce la clave a mano:</p>
+        <img id="totp-qr" alt="Código QR para la app de autenticación" width="200" height="200">
+        <p><code id="totp-secret"></code></p>
+        <form id="totp-enable" class="inline">
+          <input name="code" placeholder="Código de 6 dígitos" inputmode="numeric" pattern="\d{6}" maxlength="6" required>
+          <button>Confirmar y activar</button>
+        </form>
+      </div>
+      <form id="totp-disable" class="inline" hidden>
+        <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+        <input name="code" placeholder="Código 2FA" inputmode="numeric" pattern="\d{6}" maxlength="6" required>
+        <button class="danger">Desactivar 2FA</button>
+      </form>
+    </div>
+    <div class="panel">
+      <h3>Cambiar contraseña</h3>
+      <form id="pw-form" class="inline">
+        <input name="old" type="password" placeholder="Contraseña actual" autocomplete="current-password" required>
+        <input name="new" type="password" placeholder="Nueva (mín. 10)" minlength="10" autocomplete="new-password" required>
+        <button>Cambiar</button>
+      </form>
+    </div>
 
     <section id="admin" hidden>
       <h2>Administración</h2>

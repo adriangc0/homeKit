@@ -38,6 +38,8 @@ button.toggle.on { background: var(--on); color: #111; border-color: var(--on); 
 .mono li { font: 12px/1.4 ui-monospace, monospace; display: block; }
 #audit { max-height: 300px; overflow: auto; }
 .inline { display: flex; flex-wrap: wrap; gap: .5rem; }
+#totp-qr { background: #fff; padding: 8px; border-radius: 8px; }
+code { font: 13px ui-monospace, monospace; word-break: break-all; }
 .pill { font-size: .8rem; padding: .15rem .55rem; border-radius: 99px; background: var(--line); }
 .pill.ok { background: var(--ok); color: #fff; } .pill.bad { background: var(--bad); color: #fff; }
 .error { color: var(--bad); min-height: 1.2em; margin: 0; }

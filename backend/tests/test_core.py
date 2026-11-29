@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import time
 import os
 
 os.environ.setdefault("DB_PATH", ":memory:")
@@ -94,3 +96,36 @@ def test_engine(tmp_path):
         assert hub.sent[-1] == ("luz", {"state": "OFF"})
 
     asyncio.run(scenario())
+
+
+def test_totp_rfc6238_vector():
+    secret = base64.b32encode(b"12345678901234567890").decode()
+    assert auth.totp_at(secret, 59 // 30) == "287082"  # RFC 6238, T=59 (últimos 6 dígitos)
+
+
+def test_login_2fa_and_password_change():
+    auth.create_user("carla", "contraseña-larga")
+    uid = auth._uid("carla")
+    secret = auth.totp_setup(uid, "carla")["secret"]
+    step = int(time.time() // 30)
+    with pytest.raises(ValueError):
+        auth.totp_enable(uid, "000000" if auth.totp_at(secret, step) != "000000" else "111111")
+    auth.totp_enable(uid, auth.totp_at(secret, step))
+    with pytest.raises(ValueError):
+        auth.totp_setup(uid, "carla")  # no se puede regenerar con la 2FA activa
+
+    with pytest.raises(Exception) as e:
+        auth.login("carla", "contraseña-larga", "5.5.5.5")
+    assert e.value.detail == "totp_required"
+    with pytest.raises(Exception) as e:  # código ya usado al activar: replay rechazado
+        auth.login("carla", "contraseña-larga", "5.5.5.5", auth.totp_at(secret, step))
+    assert e.value.status_code == 401
+    token, user = auth.login("carla", "contraseña-larga", "5.5.5.5", auth.totp_at(secret, step + 1))
+    assert user["totp_enabled"] == 1
+
+    with pytest.raises(ValueError):
+        auth.change_password(uid, "incorrecta", "nueva-contraseña")
+    auth.change_password(uid, "contraseña-larga", "nueva-contraseña")
+    assert auth.user_from_token(token) is None
+    assert auth.reset_totp_by_name("carla")
+    auth.login("carla", "nueva-contraseña", "5.5.5.5")  # sin 2FA tras el reset del admin

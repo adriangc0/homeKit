@@ -48,20 +48,59 @@ async function showApp() {
   const admin = me.role === 'admin';
   $('#admin').hidden = !admin; $('#reload').hidden = !admin;
   devices = new Map((await api('/devices')).map(d => [d.name, d]));
-  renderDevices(); loadAutomations();
+  renderDevices(); loadAutomations(); renderAccount();
   if (admin) { loadUsers(); loadAudit(); }
   connectWs();
 }
 
 $('#login-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const f = new FormData(e.target);
+  const f = new FormData(e.target), codeInput = $('#login-code');
+  const body = { username: f.get('username'), password: f.get('password') };
+  if (!codeInput.hidden) body.code = f.get('code');
   try {
-    me = await api('/auth/login', { method: 'POST', body: { username: f.get('username'), password: f.get('password') } });
-    e.target.reset(); $('#login-error').textContent = '';
+    me = await api('/auth/login', { method: 'POST', body });
+    e.target.reset(); codeInput.hidden = true; codeInput.required = false;
+    $('#login-error').textContent = '';
     showApp();
-  } catch (err) { $('#login-error').textContent = err.message; }
+  } catch (err) {
+    if (err.message === 'totp_required') {
+      codeInput.hidden = false; codeInput.required = true; codeInput.focus();
+      $('#login-error').textContent = 'Introduce el código de tu app de autenticación';
+    } else $('#login-error').textContent = err.message;
+  }
 });
+
+// ---------- Mi cuenta ----------
+function renderAccount() {
+  const on = !!me.totp_enabled;
+  $('#totp-status').textContent = on ? '✅ Activada' : '⚠️ Desactivada. Es muy recomendable activarla.';
+  $('#totp-start').hidden = on; $('#totp-disable').hidden = !on; $('#totp-setup').hidden = true;
+}
+
+$('#totp-start').addEventListener('click', guard(async () => {
+  const r = await api('/me/totp/setup', { method: 'POST' });
+  $('#totp-qr').src = r.qr; $('#totp-secret').textContent = r.secret;
+  $('#totp-setup').hidden = false; $('#totp-start').hidden = true;
+}));
+
+$('#totp-enable').addEventListener('submit', guard(async e => {
+  e.preventDefault();
+  await api('/me/totp/enable', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+  e.target.reset(); me.totp_enabled = 1; renderAccount(); toast('2FA activada');
+}));
+
+$('#totp-disable').addEventListener('submit', guard(async e => {
+  e.preventDefault();
+  await api('/me/totp/disable', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+  e.target.reset(); me.totp_enabled = 0; renderAccount(); toast('2FA desactivada');
+}));
+
+$('#pw-form').addEventListener('submit', guard(async e => {
+  e.preventDefault();
+  await api('/me/password', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+  e.target.reset(); toast('Contraseña cambiada. Vuelve a iniciar sesión.'); showLogin();
+}));
 
 $('#logout').addEventListener('click', guard(async () => { await api('/auth/logout', { method: 'POST' }); showLogin(); }));
 
@@ -143,7 +182,7 @@ $('#reload').addEventListener('click', guard(async () => {
 // ---------- Admin ----------
 const loadUsers = guard(async () => {
   const users = await api('/users');
-  $('#users').replaceChildren(...users.map(u => h('li', {}, h('span', {}, `${u.username} (${u.role})`),
+  $('#users').replaceChildren(...users.map(u => h('li', {}, h('span', {}, `${u.username} (${u.role})${u.totp_enabled ? ' 🔐' : ''}`),
     u.id === me.id ? null : h('button', { class: 'small danger', onclick: guard(async () => {
       if (!confirm(`¿Borrar a ${u.username}?`)) return;
       await api(`/users/${u.id}`, { method: 'DELETE' }); loadUsers(); loadAudit();

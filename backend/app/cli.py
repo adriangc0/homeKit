@@ -1,4 +1,4 @@
-"""Uso: python -m app.cli create-user <usuario> [--admin] | set-password <usuario>"""
+"""Uso: python -m app.cli create-user <usuario> [--admin] | set-password <usuario> | reset-2fa <usuario>"""
 import argparse
 import getpass
 import sqlite3
@@ -13,9 +13,15 @@ def main() -> None:
     c = sub.add_parser("create-user")
     c.add_argument("username")
     c.add_argument("--admin", action="store_true")
-    s = sub.add_parser("set-password")
-    s.add_argument("username")
+    sub.add_parser("set-password").add_argument("username")
+    sub.add_parser("reset-2fa", help="quita la 2FA de un usuario (si perdió el móvil)").add_argument("username")
     a = p.parse_args()
+
+    if a.cmd == "reset-2fa":
+        if not auth.reset_totp_by_name(a.username):
+            sys.exit("Usuario no encontrado")
+        print("✔ 2FA desactivada")
+        return
 
     pw = getpass.getpass("Contraseña (mín. 10 caracteres): ")
     if pw != getpass.getpass("Repítela: "):
