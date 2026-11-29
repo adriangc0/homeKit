@@ -63,6 +63,10 @@ async def sensors(c: aiomqtt.Client) -> None:
         if random.random() < 0.2:
             s["occupancy"] = not s["occupancy"]
         await pub(c, "sensor_pasillo")
+        tv = STATE["enchufe_tele"]
+        if tv["state"] == "ON":
+            tv["power"] = round(random.uniform(70, 110), 1)
+            await pub(c, "enchufe_tele")
 
 
 async def main() -> None:

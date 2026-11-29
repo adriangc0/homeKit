@@ -129,3 +129,30 @@ def test_login_2fa_and_password_change():
     assert auth.user_from_token(token) is None
     assert auth.reset_totp_by_name("carla")
     auth.login("carla", "nueva-contraseña", "5.5.5.5")  # sin 2FA tras el reset del admin
+
+
+def test_history():
+    from app.history import History
+
+    class H:
+        listeners = []
+        devices = {"s": {"features": [
+            {"type": "numeric", "property": "temperature", "access": 1},
+            {"type": "binary", "property": "state", "value_on": "ON", "value_off": "OFF", "access": 7},
+            {"type": "enum", "property": "mode", "values": ["a"], "access": 7}]}}
+
+    hist = History(H(), days=30)
+
+    def ev(data):
+        return {"type": "state", "device": "s", "old": {}, "data": data, "state": data}
+
+    async def scenario():
+        await hist.on_event(ev({"temperature": 20.5, "state": "ON", "mode": "a"}))
+        await hist.on_event(ev({"temperature": 20.5, "state": "ON"}))  # sin cambios: no se guarda
+        await hist.on_event(ev({"temperature": 21.0, "state": "OFF"}))
+
+    asyncio.run(scenario())
+    assert [p[1] for p in hist.query("s", "temperature", 1)] == [20.75]  # mismo intervalo -> media
+    assert len(hist.query("s", "mode", 1)) == 0
+    from app import db
+    assert db.q("SELECT COUNT(*) n FROM history WHERE device='s'")[0]["n"] == 4

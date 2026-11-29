@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS sessions(
   expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY, ts REAL NOT NULL, username TEXT, action TEXT NOT NULL, detail TEXT);
+CREATE TABLE IF NOT EXISTS history(
+  device TEXT NOT NULL, property TEXT NOT NULL, ts REAL NOT NULL, value REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS history_idx ON history(device, property, ts);
 """
 
 _lock = threading.Lock()
@@ -43,6 +46,11 @@ def _migrate(c: sqlite3.Connection) -> None:
 def q(sql: str, args: tuple = ()) -> list[sqlite3.Row]:
     with _lock:
         return conn().execute(sql, args).fetchall()
+
+
+def many(sql: str, rows: list[tuple]) -> None:
+    with _lock:
+        conn().executemany(sql, rows)
 
 
 def audit(username: str | None, action: str, detail: str = "") -> None:

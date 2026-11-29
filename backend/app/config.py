@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     session_hours: int = 24 * 7
     cookie_secure: bool = True
     timezone: str = "Europe/Madrid"
+    history_days: int = 30
 
 
 settings = Settings()

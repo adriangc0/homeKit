@@ -88,6 +88,20 @@
     </section>
   </main>
 </div>
+<dialog id="chart-dialog">
+  <div class="dialog-head">
+    <h3 id="chart-title"></h3>
+    <span class="spacer"></span>
+    <select id="chart-prop" aria-label="Propiedad"></select>
+    <select id="chart-range" aria-label="Periodo">
+      <option value="1">1 h</option><option value="24" selected>24 h</option>
+      <option value="168">7 días</option><option value="720">30 días</option>
+    </select>
+    <button id="chart-close" class="small" aria-label="Cerrar">✕</button>
+  </div>
+  <div id="chart" class="chart"></div>
+  <details><summary>Ver como tabla</summary><div class="table-wrap"><table id="chart-table"></table></div></details>
+</dialog>
 <div id="toast"></div>
 </body>
 </html>

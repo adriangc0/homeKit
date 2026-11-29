@@ -65,6 +65,10 @@ Abre `https://<HOMEKIT_HOST>`. El navegador avisará del certificado local; acé
 
 Evita los aparatos "Wi-Fi + app" baratos (Tuya/Smart Life): dependen de la nube.
 
+## Histórico y gráficas
+
+Cada valor numérico (temperatura, consumo, brillo…) y binario (encendido/apagado, movimiento) se guarda en SQLite cuando cambia, con un punto mínimo cada 5 min si no cambia. El botón 📈 de cada dispositivo abre la gráfica (1 h, 24 h, 7 o 30 días) con tooltip y vista en tabla. Los datos se conservan `HISTORY_DAYS` días (30 por defecto).
+
 ## Automatizaciones
 
 Se definen en [`config/automations.yaml`](config/automations.yaml), que está comentado y trae ejemplos. Tras editarlo, pulsa **Recargar archivo** en el panel; si hay errores, te los muestra.
@@ -113,7 +117,7 @@ python ../scripts/dev.py     # http://localhost:8000 — la primera vez imprime 
 - [ ] Adaptadores para Shelly/ESPHome y Matter
 - [ ] TLS en MQTT (8883) para dispositivos Wi-Fi
 - [ ] Editor de automatizaciones y escenas en el panel
-- [ ] Histórico de sensores y consumo eléctrico (gráficas)
+- [x] Histórico de sensores y consumo eléctrico (gráficas)
 - [x] 2FA (TOTP)
 - [ ] Notificaciones (ntfy autoalojado)
 - [ ] Copias de seguridad automáticas

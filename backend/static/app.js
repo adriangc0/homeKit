@@ -9,6 +9,7 @@ function h(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props)) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
+    else if (k.includes('-')) el.setAttribute(k, v);
     else el[k] = v;
   }
   for (const c of kids.flat()) if (c != null) el.append(c instanceof Node ? c : String(c));
@@ -134,7 +135,8 @@ function card(d) {
   const dot = d.available === false ? 'off' : d.available ? 'on' : '';
   return h('article', { class: 'card' },
     h('div', { class: 'card-head' }, h('span', { class: 'dot ' + dot, title: d.available === false ? 'Sin conexión' : 'Conectado' }),
-      h('h3', {}, d.name)),
+      h('h3', {}, d.name),
+      d.features.some(chartable) ? h('button', { class: 'small', title: 'Histórico', 'aria-label': 'Ver histórico', onclick: () => openHistory(d) }, '📈') : null),
     h('small', {}, [d.vendor, d.model].filter(Boolean).join(' · ')),
     d.features.map(f => control(d, f, st[f.property])));
 }
@@ -156,6 +158,99 @@ $('#permit').addEventListener('click', guard(async () => {
   await api('/bridge/permit_join', { method: 'POST', body: { seconds: 120 } });
   toast('Emparejamiento abierto durante 2 minutos');
 }));
+
+// ---------- Histórico ----------
+const chartable = f => f.type === 'numeric' || f.type === 'binary';
+const SVG = 'http://www.w3.org/2000/svg';
+function s(tag, attrs = {}, ...kids) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  for (const c of kids) el.append(c);
+  return el;
+}
+let chartDev = null;
+
+function openHistory(d) {
+  chartDev = d;
+  const feats = d.features.filter(chartable);
+  // Prioriza sensores (solo lectura) sobre controles
+  feats.sort((a, b) => ((a.access & 2) - (b.access & 2)));
+  $('#chart-title').textContent = d.name;
+  $('#chart-prop').replaceChildren(...feats.map(f => h('option', { value: f.property }, f.label || f.name || f.property)));
+  $('#chart-dialog').showModal();
+  loadChart();
+}
+
+const loadChart = guard(async () => {
+  const f = chartDev.features.find(x => x.property === $('#chart-prop').value);
+  const hours = Number($('#chart-range').value);
+  const pts = await api(`/history/${encodeURIComponent(chartDev.name)}?property=${encodeURIComponent(f.property)}&hours=${hours}`);
+  drawChart(pts, f, hours);
+});
+$('#chart-prop').addEventListener('change', loadChart);
+$('#chart-range').addEventListener('change', loadChart);
+$('#chart-close').addEventListener('click', () => $('#chart-dialog').close());
+
+function drawChart(pts, f, hours) {
+  const box = $('#chart'), binary = f.type === 'binary';
+  const fmtV = v => binary ? (v >= 0.5 ? 'ON' : 'OFF') : `${+v.toFixed(2)}${f.unit ? ' ' + f.unit : ''}`;
+  const fmtT = t => new Date(t * 1000).toLocaleString([], hours > 48
+    ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+
+  $('#chart-table').replaceChildren(h('tr', {}, h('th', {}, 'Fecha'), h('th', {}, 'Valor')),
+    ...pts.slice().reverse().map(([t, v]) => h('tr', {}, h('td', {}, fmtT(t)), h('td', {}, fmtV(v)))));
+  if (!pts.length) return box.replaceChildren(h('p', { class: 'empty' }, 'Todavía no hay datos en este periodo.'));
+
+  const W = 720, H = 280, m = { l: 48, r: 14, t: 14, b: 28 };
+  const t1 = Date.now() / 1000, t0 = t1 - hours * 3600;
+  let lo = binary ? 0 : Math.min(...pts.map(p => p[1])), hi = binary ? 1 : Math.max(...pts.map(p => p[1]));
+  if (!binary) { const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.05 || 1; lo -= pad; hi += pad; }
+  const x = t => m.l + (t - t0) / (t1 - t0) * (W - m.l - m.r);
+  const y = v => H - m.b - (v - lo) / (hi - lo) * (H - m.t - m.b);
+
+  const axis = s('g', { class: 'axis' });
+  const yTicks = binary ? [0, 1] : [0, 1, 2, 3, 4].map(i => lo + (hi - lo) * i / 4);
+  for (const v of yTicks) {
+    axis.append(s('line', { class: 'grid', x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }));
+    axis.append(s('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, binary ? (v ? 'ON' : 'OFF') : +v.toFixed(1)));
+  }
+  for (let i = 0; i <= 4; i++) {
+    const t = t0 + (t1 - t0) * i / 4;
+    axis.append(s('text', { x: x(t), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === 4 ? 'end' : 'middle' }, fmtT(t)));
+  }
+
+  // Binario: escalones (el valor se mantiene hasta el siguiente cambio). Numérico: línea.
+  let d = `M${x(pts[0][0])},${y(pts[0][1])}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [t, v] = pts[i];
+    d += binary ? `H${x(t)}V${y(v)}` : `L${x(t)},${y(v)}`;
+  }
+  if (binary) d += `H${x(t1)}`;
+
+  const cross = s('line', { class: 'cross', y1: m.t, y2: H - m.b, visibility: 'hidden' });
+  const dot = s('circle', { class: 'dot', r: 5, visibility: 'hidden' });
+  const hit = s('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent' });
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Histórico de ${f.property}` },
+    axis, s('path', { class: 'series', d }), cross, dot, hit);
+  const tip = h('div', { class: 'tip', hidden: true });
+
+  hit.addEventListener('pointermove', e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width;
+    const t = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
+    let lo2 = 0, hi2 = pts.length - 1;  // búsqueda binaria del punto más cercano
+    while (lo2 < hi2) { const mid = (lo2 + hi2) >> 1; pts[mid][0] < t ? lo2 = mid + 1 : hi2 = mid; }
+    if (lo2 > 0 && t - pts[lo2 - 1][0] < pts[lo2][0] - t) lo2--;
+    const [pt, pv] = pts[lo2], cx = x(pt), cy = y(pv);
+    cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); dot.setAttribute('cx', cx); dot.setAttribute('cy', cy);
+    cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
+    tip.hidden = false; tip.textContent = `${fmtT(pt)} · ${fmtV(pv)}`;
+    tip.style.left = `${cx / W * r.width}px`; tip.style.top = `${cy / H * r.height}px`;
+  });
+  hit.addEventListener('pointerleave', () => {
+    tip.hidden = true; cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden');
+  });
+  box.replaceChildren(svg, tip);
+}
 
 // ---------- Automatizaciones ----------
 function describe(t) {

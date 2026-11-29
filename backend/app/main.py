@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from . import auth, db
 from .automations import Engine
 from .config import settings
+from .history import History, chartable
 from .mqtt import Hub
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -23,6 +24,7 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 
 hub = Hub()
 engine = Engine(hub, settings.automations_path, settings.timezone)
+history = History(hub, settings.history_days)
 clients: set[WebSocket] = set()
 
 
@@ -49,7 +51,7 @@ async def lifespan(_app: FastAPI):
         engine.load()
     except Exception as e:
         log.error("No se pudieron cargar las automatizaciones: %s", e)
-    tasks = [asyncio.create_task(hub.run()), asyncio.create_task(engine.clock())]
+    tasks = [asyncio.create_task(c) for c in (hub.run(), engine.clock(), history.janitor())]
     yield
     for t in tasks:
         t.cancel()
@@ -176,6 +178,15 @@ async def set_device(name: str, body: dict[str, Any], user: dict = Depends(auth.
         raise HTTPException(503, str(e))
     db.audit(user["username"], "set", f"{name} {json.dumps(payload)}")
     return {"ok": True}
+
+
+@app.get("/api/history/{name:path}")
+def device_history(name: str, property: str, hours: int = Query(24, ge=1, le=24 * 90),
+                   _: dict = Depends(auth.current_user)):
+    dev = hub.devices.get(name)
+    if not dev or not any(f["property"] == property and chartable(f) for f in dev["features"]):
+        raise HTTPException(404, "Sin histórico para esa propiedad")
+    return history.query(name, property, hours)
 
 
 class PermitIn(BaseModel):
