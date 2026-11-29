@@ -142,6 +142,17 @@
         </form>
       </div>
       <div class="panel">
+        <h3>Copias de seguridad</h3>
+        <p class="muted">Cada día se guarda en el servidor una copia completa (las 7 últimas). También puedes descargar la configuración
+          (rutinas, habitaciones, modo y avisos) para guardarla aparte; no incluye usuarios ni contraseñas.</p>
+        <div class="inline">
+          <button id="backup-download">Descargar configuración</button>
+          <label class="button-like ghost">Restaurar desde archivo<input id="backup-file" type="file" accept="application/json,.json" class="sr-only"></label>
+          <button id="backup-now" class="ghost">Crear copia ahora</button>
+        </div>
+        <ul id="backups" class="list"></ul>
+      </div>
+      <div class="panel">
         <h3>Registro de actividad</h3>
         <ul id="audit" class="list log"></ul>
       </div>

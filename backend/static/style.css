@@ -247,5 +247,8 @@ fieldset.events { border: 0; padding: 0; margin: 0 0 .75rem; display: flex; flex
 fieldset.events legend { font-weight: 650; margin-bottom: .4rem; }
 #notify-events { display: flex; flex-wrap: wrap; gap: .4rem; }
 .small-print { font-size: .875rem; }
+.button-like { display: inline-flex; align-items: center; cursor: pointer; border-radius: 999px; padding: .55rem 1.1rem; font-weight: 600;
+               border: 1px solid var(--line); }
+.button-like:focus-within { outline: 3px solid var(--action); outline-offset: 2px; }
 .ed-row .grow { flex: 1 1 16rem; }
 .panel > button, .panel > .inline { align-self: flex-start; }

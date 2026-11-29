@@ -114,7 +114,10 @@ docker compose run --rm --no-deps backend python -m app.cli reset-2fa admin     
 docker compose pull && docker compose up -d --build                # actualizar
 ```
 
-**Copias de seguridad**: `.env`, `zigbee2mqtt/data/` (contiene la clave de red: si la pierdes, tendrás que volver a emparejar todo) y el volumen `homekit_backend-data`.
+**Copias de seguridad**
+- **Automáticas:** cada día se guarda en el servidor una copia completa de la base de datos (con usuarios) y de `automations.yaml`, en `/data/backups` (volumen `homekit_backend-data`). Se conservan las 7 últimas (`BACKUP_KEEP`).
+- **Desde el panel** (Admin, Copias de seguridad): descargar o restaurar la configuración (rutinas, habitaciones, modo y avisos) en JSON. No incluye usuarios, contraseñas ni el token de ntfy. Antes de aplicar nada se valida todo, y si algo falla no queda nada a medias.
+- **Guarda además fuera del servidor:** `.env` y `zigbee2mqtt/data/`. Este último contiene la clave de red Zigbee: si la pierdes, tendrás que volver a emparejar todo.
 
 **Confiar en el certificado local**: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .` e instálalo en tus dispositivos.
 
@@ -152,7 +155,7 @@ python -m pytest                               # tests + cobertura (falla si la 
 python -m bandit -r app -c pyproject.toml      # análisis estático de seguridad
 python -m pip_audit -r requirements.txt        # vulnerabilidades conocidas en dependencias
 ```
-Estado actual: **67 tests**, **≈98 % de cobertura** (contando ramas), `bandit` sin incidencias y `pip-audit` sin vulnerabilidades conocidas.
+Estado actual: **83 tests**, **≈98 % de cobertura** (contando ramas), `bandit` sin incidencias y `pip-audit` sin vulnerabilidades conocidas.
 
 ## Desarrollo
 
@@ -174,4 +177,4 @@ python ../scripts/dev.py     # http://localhost:8000 — la primera vez imprime 
 - [x] Histórico de sensores y consumo eléctrico (gráficas)
 - [x] 2FA (TOTP)
 - [x] Notificaciones (bandeja + ntfy propio u ntfy.sh)
-- [ ] Copias de seguridad automáticas
+- [x] Copias de seguridad automáticas y exportar/restaurar

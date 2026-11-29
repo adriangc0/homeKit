@@ -53,7 +53,7 @@ function showTab(tab) {
   $$('[data-panel]').forEach(p => (p.hidden = p.dataset.panel !== tab));
   if (tab === 'energy') loadEnergy();
   if (tab === 'account') loadSessions();
-  if (tab === 'admin') { loadUsers(); loadAudit(); loadNotifySettings(); }
+  if (tab === 'admin') { loadUsers(); loadAudit(); loadNotifySettings(); loadBackups(); }
 }
 $$('nav.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
@@ -631,6 +631,38 @@ $('#notify-test').addEventListener('click', guard(async () => {
   const r = await api('/notify/test', { method: 'POST' });
   toast(r.ntfy === 'ok' ? 'Aviso de prueba enviado al móvil' : r.ntfy === 'sin configurar' ? 'Aviso creado en el panel (ntfy sin configurar)'
     : `El aviso está en el panel, pero ntfy falló: ${r.ntfy}`, r.ntfy.startsWith('error'));
+}));
+
+// ---------- Copias de seguridad ----------
+const sizeOf = b => b > 1048576 ? `${(b / 1048576).toLocaleString('es-ES', { maximumFractionDigits: 1 })} MB` : `${Math.ceil(b / 1024)} KB`;
+const loadBackups = guard(async () => {
+  const list = await api('/backups');
+  $('#backups').replaceChildren(...(list.length ? list.map(b => h('li', {}, h('span', {}, h('strong', {}, when(b.created)),
+    h('span', { class: 'sub' }, `${b.name}, ${sizeOf(b.size)}`))))
+    : [h('li', { class: 'muted' }, 'Todavía no hay copias automáticas. La primera se crea al arrancar el servidor.')]));
+});
+$('#backup-download').addEventListener('click', guard(async () => {
+  const data = await api('/backup');
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  const a = h('a', { href: url, download: `homekit-config-${new Date().toISOString().slice(0, 10)}.json` });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Configuración descargada');
+}));
+$('#backup-file').addEventListener('change', guard(async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { throw new Error('El archivo no es un JSON válido'); }
+  const when_ = data.created ? when(data.created) : 'fecha desconocida';
+  if (!confirm(`¿Restaurar la configuración del ${when_}? Se sustituirán las rutinas, habitaciones, modo y ajustes de avisos.`)) return;
+  const r = await api('/backup/restore', { method: 'POST', body: data });
+  const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  toast(`Restaurada: ${pl(r.automations, 'rutina', 'rutinas')} y ${pl(r.devices, 'dispositivo', 'dispositivos')}`);
+  await refreshAutomations(); info = await api('/info'); renderInfo(); loadAudit();
+}));
+$('#backup-now').addEventListener('click', guard(async () => {
+  await api('/backups', { method: 'POST' }); await loadBackups(); loadAudit(); toast('Copia creada');
 }));
 
 // ---------- Mi cuenta ----------

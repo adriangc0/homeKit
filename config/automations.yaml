@@ -1,10 +1,12 @@
 # Automatizaciones y escenas. Se pueden editar desde el panel (admin) o a mano.
 # Tras editar a mano: botón "Recargar archivo". Pon entre comillas horas ("07:30") y ON/OFF ("ON").
 #
-# trigger:    {time: "HH:MM"}  o  {device, property, [to | above | below], [for: segundos]}
-#             sin trigger = ESCENA (solo se ejecuta a mano desde el panel)
-# conditions: {time_after, time_before} | {weekdays: [mon..sun]} | {device, property, is|above|below}
-# actions:    {device, set: {...}}  |  {delay: segundos}
+# trigger (opcional; sin trigger = ESCENA que se ejecuta a mano):
+#   {time: "HH:MM"} | {sun: sunrise|sunset, offset: minutos} | {mode: casa|fuera|noche|vacaciones}
+#   {device, property, [to | above | below], [for: segundos]}
+# conditions: {time_after, time_before} | {weekdays: [mon..sun]} | {mode: [..]} | {sun: day|night}
+#             {device, property, is|above|below}
+# actions:    {device, set: {...}}  |  {delay: segundos}  |  {notify: "texto", level: info|warning|alert}
 # enabled: false  desactiva una regla. Una nueva ejecución cancela la anterior en curso.
 
 - id: pasillo_encender
