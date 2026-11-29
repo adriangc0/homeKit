@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     timezone: str = "Europe/Madrid"
     history_days: int = 30
+    latitude: float = 40.4168      # para amanecer/atardecer (por defecto Madrid)
+    longitude: float = -3.7038
+    energy_price: float = 0.15     # €/kWh para estimar costes
+    presence_end: str = "23:30"    # hora a la que termina la simulación de presencia
 
 
 settings = Settings()

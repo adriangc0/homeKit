@@ -64,11 +64,20 @@ class Hub:
         self.states: dict[str, dict] = {}
         self.available: dict[str, bool] = {}
         self.bridge_online = False
+        self.mode = "casa"                     # modo de casa actual (lo gestiona modes.Modes)
+        self.meta: dict[str, dict] = {}        # ieee -> {room, label} (lo carga main desde la BD)
         self.listeners: list[Listener] = []
         self._client: aiomqtt.Client | None = None
 
+    @property
+    def connected(self) -> bool:
+        return self._client is not None
+
     def device_view(self, name: str) -> dict:
-        return {**self.devices[name], "state": self.states.get(name, {}), "available": self.available.get(name)}
+        d = self.devices[name]
+        meta = self.meta.get(d.get("ieee") or "", {})
+        return {**d, "room": meta.get("room"), "label": meta.get("label"),
+                "state": self.states.get(name, {}), "available": self.available.get(name)}
 
     def snapshot(self) -> list[dict]:
         return [self.device_view(n) for n in self.devices]
@@ -99,6 +108,8 @@ class Hub:
             await asyncio.sleep(5)
 
     async def handle(self, topic: str, payload: Any) -> None:
+        if not topic.startswith(self.base + "/"):
+            return
         rest = topic[len(self.base) + 1:]
         try:
             data = json.loads(payload) if payload else None
@@ -112,10 +123,12 @@ class Hub:
                 if d.get("type") == "Coordinator":
                     continue
                 df = d.get("definition") or {}
+                exposes = df.get("exposes") or []
                 self.devices[d["friendly_name"]] = {
                     "name": d["friendly_name"], "ieee": d.get("ieee_address"), "type": d.get("type"),
                     "vendor": df.get("vendor"), "model": df.get("model"), "description": df.get("description"),
-                    "features": flatten_exposes(df.get("exposes")),
+                    "kind": next((e["type"] for e in exposes if e.get("type") in SPECIFIC), "sensor"),
+                    "features": flatten_exposes(exposes),
                 }
             await self.emit({"type": "devices"})
         elif rest == "bridge/state":

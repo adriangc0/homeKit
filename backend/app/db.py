@@ -1,6 +1,8 @@
+import json
 import sqlite3
 import threading
 import time
+from typing import Any
 
 from .config import settings
 
@@ -16,7 +18,15 @@ CREATE TABLE IF NOT EXISTS audit(
 CREATE TABLE IF NOT EXISTS history(
   device TEXT NOT NULL, property TEXT NOT NULL, ts REAL NOT NULL, value REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS history_idx ON history(device, property, ts);
+CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS device_meta(ieee TEXT PRIMARY KEY, room TEXT, label TEXT);
 """
+
+# Columnas añadidas en versiones posteriores (se crean solas en bases de datos existentes)
+MIGRATIONS = {
+    "users": [("totp_secret", "TEXT"), ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"), ("totp_last", "INTEGER")],
+    "sessions": [("created", "REAL"), ("ip", "TEXT"), ("ua", "TEXT")],
+}
 
 _lock = threading.Lock()
 _conn: sqlite3.Connection | None = None
@@ -35,12 +45,11 @@ def conn() -> sqlite3.Connection:
 
 
 def _migrate(c: sqlite3.Connection) -> None:
-    """Añade columnas nuevas a bases de datos existentes."""
-    cols = {r[1] for r in c.execute("PRAGMA table_info(users)")}
-    for col, ddl in (("totp_secret", "TEXT"), ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
-                     ("totp_last", "INTEGER")):
-        if col not in cols:
-            c.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+    for table, cols in MIGRATIONS.items():
+        existing = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        for col, ddl in cols:
+            if col not in existing:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
 
 def q(sql: str, args: tuple = ()) -> list[sqlite3.Row]:
@@ -51,6 +60,16 @@ def q(sql: str, args: tuple = ()) -> list[sqlite3.Row]:
 def many(sql: str, rows: list[tuple]) -> None:
     with _lock:
         conn().executemany(sql, rows)
+
+
+def kv_get(key: str, default: Any = None) -> Any:
+    rows = q("SELECT value FROM kv WHERE key=?", (key,))
+    return json.loads(rows[0]["value"]) if rows else default
+
+
+def kv_set(key: str, value: Any) -> None:
+    q("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      (key, json.dumps(value)))
 
 
 def audit(username: str | None, action: str, detail: str = "") -> None:

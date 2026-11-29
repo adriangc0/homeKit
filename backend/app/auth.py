@@ -19,6 +19,7 @@ from .config import settings
 
 COOKIE = "homekit_session"
 MAX_FAILS, WINDOW = 5, 15 * 60
+MAX_FAILS_USER = 20  # por usuario (más alto: que nadie pueda bloquear una cuenta ajena fácilmente)
 ph = PasswordHasher()
 _DUMMY = ph.hash("dummy-password-for-timing")
 _fails: dict[str, deque] = defaultdict(deque)
@@ -29,11 +30,14 @@ def _h(token: str) -> str:
 
 
 # ---------- Limitación de intentos (por IP en login, por usuario en 2FA) ----------
-def _check_rate(key: str) -> None:
+def _check_rate(key: str, limit: int = MAX_FAILS) -> None:
     fails, now = _fails[key], time.time()
     while fails and fails[0] < now - WINDOW:
         fails.popleft()
-    if len(fails) >= MAX_FAILS:
+    if not fails:
+        _fails.pop(key, None)  # no acumular claves vacías en memoria
+        return
+    if len(fails) >= limit:
         raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
 
 
@@ -159,8 +163,10 @@ def reset_totp_by_name(username: str) -> bool:
 
 
 # ---------- Sesiones ----------
-def login(username: str, password: str, ip: str, code: str | None = None) -> tuple[str, dict]:
+def login(username: str, password: str, ip: str, code: str | None = None, ua: str = "") -> tuple[str, dict]:
+    ukey = f"login:{username.lower()}"
     _check_rate(ip)
+    _check_rate(ukey, MAX_FAILS_USER)
     rows = db.q("SELECT * FROM users WHERE username=?", (username,))
     try:
         # Verificamos siempre (aunque el usuario no exista) para no filtrar qué usuarios existen
@@ -169,6 +175,7 @@ def login(username: str, password: str, ip: str, code: str | None = None) -> tup
             raise VerifyMismatchError
     except (VerifyMismatchError, InvalidHashError):
         _fail(ip)
+        _fail(ukey)
         db.audit(username, "login_failed", ip)
         raise HTTPException(401, "Usuario o contraseña incorrectos")
 
@@ -179,6 +186,7 @@ def login(username: str, password: str, ip: str, code: str | None = None) -> tup
         step = totp_verify(u["totp_secret"], code, u["totp_last"])
         if step is None:
             _fail(ip)
+            _fail(ukey)
             db.audit(username, "login_failed_2fa", ip)
             raise HTTPException(401, "Código 2FA incorrecto")
         db.q("UPDATE users SET totp_last=? WHERE id=?", (step, u["id"]))
@@ -187,14 +195,30 @@ def login(username: str, password: str, ip: str, code: str | None = None) -> tup
     now = time.time()
     token = secrets.token_urlsafe(32)
     db.q("DELETE FROM sessions WHERE expires<?", (now,))
-    db.q("INSERT INTO sessions(token_hash,user_id,expires) VALUES(?,?,?)",
-         (_h(token), u["id"], now + settings.session_hours * 3600))
+    db.q("INSERT INTO sessions(token_hash,user_id,expires,created,ip,ua) VALUES(?,?,?,?,?,?)",
+         (_h(token), u["id"], now + settings.session_hours * 3600, now, ip, ua[:200]))
     return token, {"id": u["id"], "username": u["username"], "role": u["role"], "totp_enabled": u["totp_enabled"]}
 
 
 def logout(token: str | None) -> None:
     if token:
         db.q("DELETE FROM sessions WHERE token_hash=?", (_h(token),))
+
+
+def list_sessions(uid: int, token: str | None) -> list[dict]:
+    rows = db.q("SELECT rowid id, token_hash, created, expires, ip, ua FROM sessions "
+                "WHERE user_id=? AND expires>? ORDER BY created DESC", (uid, time.time()))
+    cur = _h(token) if token else None
+    return [{"id": r["id"], "created": r["created"], "expires": r["expires"], "ip": r["ip"], "ua": r["ua"],
+             "current": r["token_hash"] == cur} for r in rows]
+
+
+def revoke_session(uid: int, sid: int) -> bool:
+    return bool(db.q("DELETE FROM sessions WHERE rowid=? AND user_id=? RETURNING rowid", (sid, uid)))
+
+
+def revoke_others(uid: int, token: str | None) -> None:
+    db.q("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (uid, _h(token or "")))
 
 
 def user_from_token(token: str | None) -> dict | None:

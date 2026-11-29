@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2563eb">
 <title>HomeKit</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
@@ -16,55 +19,85 @@
     <input name="code" id="login-code" placeholder="Código 2FA (6 dígitos)" inputmode="numeric"
            autocomplete="one-time-code" pattern="\d{6}" maxlength="6" hidden>
     <button>Entrar</button>
-    <p id="login-error" class="error"></p>
+    <p id="login-error" class="error" role="alert"></p>
   </form>
 </section>
 
 <div id="app" hidden>
   <header>
     <h1>🏠 HomeKit</h1>
+    <label class="mode">Modo <select id="mode" aria-label="Modo de casa"></select></label>
+    <span id="presence" class="pill" hidden title="Simulación de presencia activa">🎭 Presencia</span>
     <span id="bridge" class="pill">Zigbee: …</span>
+    <span id="sun" class="muted small-text"></span>
     <span class="spacer"></span>
     <span id="who"></span>
     <button id="logout" class="small">Salir</button>
   </header>
+  <nav class="tabs" role="tablist">
+    <button data-tab="home" class="active">Casa</button>
+    <button data-tab="auto">Automatizaciones</button>
+    <button data-tab="energy">Energía</button>
+    <button data-tab="account">Mi cuenta</button>
+    <button data-tab="admin" class="admin-only" hidden>Administración</button>
+  </nav>
   <main>
-    <h2>Dispositivos</h2>
-    <div id="devices" class="grid"></div>
+    <section data-panel="home">
+      <h2>Escenas</h2>
+      <div id="scenes" class="scenes"></div>
+      <div id="rooms"></div>
+    </section>
 
-    <h2>Automatizaciones <button id="reload" class="small" hidden>Recargar archivo</button></h2>
-    <ul id="automations" class="list"></ul>
+    <section data-panel="auto" hidden>
+      <h2>Automatizaciones
+        <button id="new-rule" class="small admin-only" hidden>+ Nueva</button>
+        <button id="reload" class="small admin-only" hidden>Recargar archivo</button>
+      </h2>
+      <ul id="automations" class="list"></ul>
+    </section>
 
-    <h2>Mi cuenta</h2>
-    <div class="panel">
-      <h3>Verificación en dos pasos (2FA)</h3>
-      <p id="totp-status"></p>
-      <button id="totp-start" hidden>Activar 2FA</button>
-      <div id="totp-setup" hidden>
-        <p>Escanea el código con tu app de autenticación (Aegis, Google Authenticator, 2FAS…) o introduce la clave a mano:</p>
-        <img id="totp-qr" alt="Código QR para la app de autenticación" width="200" height="200">
-        <p><code id="totp-secret"></code></p>
-        <form id="totp-enable" class="inline">
-          <input name="code" placeholder="Código de 6 dígitos" inputmode="numeric" pattern="\d{6}" maxlength="6" required>
-          <button>Confirmar y activar</button>
+    <section data-panel="energy" hidden>
+      <h2>Consumo eléctrico</h2>
+      <p class="muted">Estimado a partir de la potencia que miden los enchufes. Precio: <span id="price"></span> €/kWh.</p>
+      <div id="energy"></div>
+    </section>
+
+    <section data-panel="account" hidden>
+      <h2>Mi cuenta</h2>
+      <div class="panel">
+        <h3>Verificación en dos pasos (2FA)</h3>
+        <p id="totp-status"></p>
+        <button id="totp-start" hidden>Activar 2FA</button>
+        <div id="totp-setup" hidden>
+          <p>Escanea el código con tu app de autenticación (Aegis, Google Authenticator, 2FAS…) o introduce la clave a mano:</p>
+          <img id="totp-qr" alt="Código QR para la app de autenticación" width="200" height="200">
+          <p><code id="totp-secret"></code></p>
+          <form id="totp-enable" class="inline">
+            <input name="code" placeholder="Código de 6 dígitos" inputmode="numeric" pattern="\d{6}" maxlength="6" required>
+            <button>Confirmar y activar</button>
+          </form>
+        </div>
+        <form id="totp-disable" class="inline" hidden>
+          <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+          <input name="code" placeholder="Código 2FA" inputmode="numeric" pattern="\d{6}" maxlength="6" required>
+          <button class="danger">Desactivar 2FA</button>
         </form>
       </div>
-      <form id="totp-disable" class="inline" hidden>
-        <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" required>
-        <input name="code" placeholder="Código 2FA" inputmode="numeric" pattern="\d{6}" maxlength="6" required>
-        <button class="danger">Desactivar 2FA</button>
-      </form>
-    </div>
-    <div class="panel">
-      <h3>Cambiar contraseña</h3>
-      <form id="pw-form" class="inline">
-        <input name="old" type="password" placeholder="Contraseña actual" autocomplete="current-password" required>
-        <input name="new" type="password" placeholder="Nueva (mín. 10)" minlength="10" autocomplete="new-password" required>
-        <button>Cambiar</button>
-      </form>
-    </div>
+      <div class="panel">
+        <h3>Cambiar contraseña</h3>
+        <form id="pw-form" class="inline">
+          <input name="old" type="password" placeholder="Contraseña actual" autocomplete="current-password" required>
+          <input name="new" type="password" placeholder="Nueva (mín. 10)" minlength="10" autocomplete="new-password" required>
+          <button>Cambiar</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h3>Sesiones abiertas <button id="revoke-others" class="small">Cerrar las demás</button></h3>
+        <ul id="sessions" class="list"></ul>
+      </div>
+    </section>
 
-    <section id="admin" hidden>
+    <section data-panel="admin" hidden>
       <h2>Administración</h2>
       <div class="panel">
         <h3>Emparejar dispositivo Zigbee</h3>
@@ -76,7 +109,7 @@
         <ul id="users" class="list"></ul>
         <form id="user-form" class="inline">
           <input name="username" placeholder="usuario" required pattern="[a-zA-Z0-9_.\-]{3,32}">
-          <input name="password" type="password" placeholder="contraseña (mín. 10)" minlength="10" required>
+          <input name="password" type="password" placeholder="contraseña (mín. 10)" minlength="10" required autocomplete="new-password">
           <select name="role"><option value="user">usuario</option><option value="admin">admin</option></select>
           <button>Crear</button>
         </form>
@@ -88,6 +121,7 @@
     </section>
   </main>
 </div>
+
 <dialog id="chart-dialog">
   <div class="dialog-head">
     <h3 id="chart-title"></h3>
@@ -102,6 +136,34 @@
   <div id="chart" class="chart"></div>
   <details><summary>Ver como tabla</summary><div class="table-wrap"><table id="chart-table"></table></div></details>
 </dialog>
-<div id="toast"></div>
+
+<dialog id="dev-dialog">
+  <form id="dev-form" method="dialog">
+    <div class="dialog-head"><h3 id="dev-title"></h3></div>
+    <label class="field">Nombre visible <input name="label" maxlength="60"></label>
+    <label class="field">Habitación <input name="room" maxlength="40" list="room-list"></label>
+    <datalist id="room-list"></datalist>
+    <div class="dialog-foot">
+      <button type="button" id="dev-remove" class="danger">Quitar de la red Zigbee</button>
+      <span class="spacer"></span>
+      <button type="button" id="dev-cancel">Cancelar</button>
+      <button>Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="ed-dialog" class="wide">
+  <form id="ed-form" method="dialog">
+    <div class="dialog-head"><h3 id="ed-title">Automatización</h3></div>
+    <div id="ed-body"></div>
+    <div class="dialog-foot">
+      <button type="button" id="ed-delete" class="danger">Eliminar</button>
+      <span class="spacer"></span>
+      <button type="button" id="ed-cancel">Cancelar</button>
+      <button>Guardar</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
 </body>
 </html>

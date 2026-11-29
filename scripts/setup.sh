@@ -11,6 +11,9 @@ if [ ! -f .env ]; then
 HOMEKIT_HOST=${HOST:-localhost}
 TZ=Europe/Madrid
 ZIGBEE_ADAPTER=/dev/ttyUSB0
+LATITUDE=40.4168
+LONGITUDE=-3.7038
+ENERGY_PRICE=0.15
 HOMEKIT_MQTT_PASSWORD=$(gen)
 Z2M_MQTT_PASSWORD=$(gen)
 EOF
@@ -28,6 +31,8 @@ docker run --rm -v "$PWD/mosquitto/config:/mosquitto/config" eclipse-mosquitto:2
   chmod 0700 /mosquitto/config/passwd /mosquitto/config/acl"
 
 mkdir -p zigbee2mqtt/data
+# El backend corre como uid 1000 sin privilegios y necesita escribir config/ (editor de automatizaciones)
+if [ "$(id -u)" != "1000" ]; then sudo chown -R 1000:1000 config; fi
 [ -f zigbee2mqtt/data/configuration.yaml ] || cp zigbee2mqtt/configuration.example.yaml zigbee2mqtt/data/configuration.yaml
 
 echo "→ Construyendo backend…"

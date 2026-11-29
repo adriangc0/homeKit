@@ -35,6 +35,11 @@ Las soluciones domóticas comerciales (Alexa, Google Home, Tuya/Smart Life, apps
   - *"Si hay movimiento en el pasillo por la noche, enciende la luz al 50 % y apágala al minuto sin movimiento."*
   - *"Entre semana, corta la corriente de la tele a la 1:00."*
   - *"Escena película: baja la luz del salón y apaga el pasillo."*
+- Organizar los aparatos por **habitaciones** y lanzar **escenas** con un toque.
+- Crear automatizaciones desde el propio panel, sin escribir código: *"al atardecer, enciende el salón"*.
+- Cambiar el **modo de la casa** (en casa, fuera, noche, vacaciones). En **vacaciones**, la casa **simula que hay alguien** encendiendo luces al azar por la noche.
+- Ver cuánta **electricidad** gasta cada enchufe y cuánto cuesta.
+- Instalarla en el móvil como una app más.
 - Dar acceso a otras personas de casa con su propio usuario, sin permisos de administración.
 - Saber qué ha pasado y quién lo ha hecho, gracias al registro de actividad.
 
@@ -75,4 +80,4 @@ Para probarlo sin comprar nada, el proyecto incluye un **simulador** con aparato
 
 ## Estado del proyecto
 
-🟡 **Primera versión funcional**: panel, automatizaciones, usuarios y seguridad básica están hechos; falta probarlo con hardware real. Los próximos pasos están en la sección *Próximos pasos* del [README](README.md).
+🟢 **Versión 0.4 funcional**: control, escenas, automatizaciones con editor visual, modos de casa, simulación de presencia, energía, histórico, 2FA y sesiones. Probada con el simulador; falta probarla con hardware real. Los próximos pasos están en la sección *Próximos pasos* del [README](README.md).

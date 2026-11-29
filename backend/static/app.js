@@ -1,18 +1,20 @@
 'use strict';
-// Todo el texto de dispositivos se inserta con textContent (nunca innerHTML) para evitar XSS.
+// Todo el texto que viene de dispositivos/usuarios se inserta con textContent (nunca innerHTML) para evitar XSS.
 const $ = s => document.querySelector(s);
-let me = null, ws = null, devices = new Map();
+const $$ = s => [...document.querySelectorAll(s)];
+let me = null, ws = null, info = {}, devices = new Map(), rules = [], summary = [];
 const cards = new Map();
 
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
+    if (v == null) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
     else if (k.includes('-')) el.setAttribute(k, v);
     else el[k] = v;
   }
-  for (const c of kids.flat()) if (c != null) el.append(c instanceof Node ? c : String(c));
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
   return el;
 }
 
@@ -25,7 +27,7 @@ async function api(path, { method = 'GET', body } = {}) {
   if (r.status === 401 && path !== '/auth/login') { showLogin(); throw new Error('Sesión caducada'); }
   if (!r.ok) {
     const d = data && data.detail;
-    throw new Error(typeof d === 'string' ? d : d ? JSON.stringify(d) : r.statusText);
+    throw new Error(typeof d === 'string' ? d : Array.isArray(d) ? d.map(e => e.msg).join('; ') : r.statusText);
   }
   return data;
 }
@@ -36,6 +38,20 @@ function toast(msg, error = false) {
   clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.className = ''), 3500);
 }
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+const isAdmin = () => me && me.role === 'admin';
+const fmt = (v, unit) => v == null ? '—' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : `${v}${unit ? ' ' + unit : ''}`;
+const labelOf = f => f.label || f.name || f.property;
+const devTitle = d => d.label || d.name;
+
+// ---------- Pestañas ----------
+function showTab(tab) {
+  $$('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('[data-panel]').forEach(p => (p.hidden = p.dataset.panel !== tab));
+  if (tab === 'energy') loadEnergy();
+  if (tab === 'account') loadSessions();
+  if (tab === 'admin') { loadUsers(); loadAudit(); }
+}
+$$('nav.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
 // ---------- Sesión ----------
 function showLogin() {
@@ -46,11 +62,12 @@ function showLogin() {
 async function showApp() {
   $('#login').hidden = true; $('#app').hidden = false;
   $('#who').textContent = `${me.username} (${me.role})`;
-  const admin = me.role === 'admin';
-  $('#admin').hidden = !admin; $('#reload').hidden = !admin;
+  $$('.admin-only').forEach(el => (el.hidden = !isAdmin()));
+  [info, summary] = await Promise.all([api('/info'), api('/automations')]);
   devices = new Map((await api('/devices')).map(d => [d.name, d]));
-  renderDevices(); loadAutomations(); renderAccount();
-  if (admin) { loadUsers(); loadAudit(); }
+  if (isAdmin()) rules = await api('/automations/rules');
+  renderInfo(); renderDevices(); renderAutomations(); renderAccount();
+  showTab('home');
   connectWs();
 }
 
@@ -71,55 +88,34 @@ $('#login-form').addEventListener('submit', async e => {
     } else $('#login-error').textContent = err.message;
   }
 });
-
-// ---------- Mi cuenta ----------
-function renderAccount() {
-  const on = !!me.totp_enabled;
-  $('#totp-status').textContent = on ? '✅ Activada' : '⚠️ Desactivada. Es muy recomendable activarla.';
-  $('#totp-start').hidden = on; $('#totp-disable').hidden = !on; $('#totp-setup').hidden = true;
-}
-
-$('#totp-start').addEventListener('click', guard(async () => {
-  const r = await api('/me/totp/setup', { method: 'POST' });
-  $('#totp-qr').src = r.qr; $('#totp-secret').textContent = r.secret;
-  $('#totp-setup').hidden = false; $('#totp-start').hidden = true;
-}));
-
-$('#totp-enable').addEventListener('submit', guard(async e => {
-  e.preventDefault();
-  await api('/me/totp/enable', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
-  e.target.reset(); me.totp_enabled = 1; renderAccount(); toast('2FA activada');
-}));
-
-$('#totp-disable').addEventListener('submit', guard(async e => {
-  e.preventDefault();
-  await api('/me/totp/disable', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
-  e.target.reset(); me.totp_enabled = 0; renderAccount(); toast('2FA desactivada');
-}));
-
-$('#pw-form').addEventListener('submit', guard(async e => {
-  e.preventDefault();
-  await api('/me/password', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
-  e.target.reset(); toast('Contraseña cambiada. Vuelve a iniciar sesión.'); showLogin();
-}));
-
 $('#logout').addEventListener('click', guard(async () => { await api('/auth/logout', { method: 'POST' }); showLogin(); }));
 
-// ---------- Dispositivos ----------
-const fmt = (v, unit) => v == null ? '—' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : `${v}${unit ? ' ' + unit : ''}`;
+// ---------- Cabecera: modo, sol, presencia ----------
+function renderInfo() {
+  $('#mode').replaceChildren(...Object.entries(info.modes).map(([k, v]) => h('option', { value: k, selected: k === info.mode }, v)));
+  $('#sun').textContent = info.sunrise ? `☀ ${info.sunrise} · 🌙 ${info.sunset}` : '';
+  $('#presence').hidden = !info.presence;
+  $('#price').textContent = info.energy_price;
+}
+$('#mode').addEventListener('change', guard(async e => {
+  const r = await api('/mode', { method: 'PUT', body: { mode: e.target.value } });
+  info.mode = r.mode; info.presence = r.presence; renderInfo();
+  toast(`Modo: ${info.modes[r.mode]}${r.presence ? ' · simulación de presencia activada' : ''}`);
+}));
+
+// ---------- Dispositivos (agrupados por habitación) ----------
 const send = guard((name, payload) => api(`/devices/${encodeURIComponent(name)}/set`, { method: 'POST', body: payload }));
 
 function control(d, f, v) {
-  const label = f.label || f.name || f.property;
-  const writable = (f.access & 2) !== 0;
+  const label = labelOf(f), writable = (f.access & 2) !== 0;
   if (writable && f.type === 'binary') {
     const on = v === f.value_on;
-    return h('button', { class: 'toggle' + (on ? ' on' : ''), onclick: () => send(d.name, { [f.property]: on ? f.value_off : f.value_on }) },
-      `${label}: ${on ? 'ON' : 'OFF'}`);
+    return h('button', { class: 'toggle' + (on ? ' on' : ''), 'aria-pressed': String(on),
+      onclick: () => send(d.name, { [f.property]: on ? f.value_off : f.value_on }) }, `${label}: ${on ? 'ON' : 'OFF'}`);
   }
   if (writable && f.type === 'numeric' && f.value_min != null && f.value_max != null) {
     return h('label', { class: 'row' }, h('span', {}, label),
-      h('input', { type: 'range', min: f.value_min, max: f.value_max, value: v ?? f.value_min,
+      h('input', { type: 'range', min: f.value_min, max: f.value_max, value: v ?? f.value_min, 'aria-label': label,
         onchange: e => send(d.name, { [f.property]: Number(e.target.value) }) }));
   }
   if (writable && f.type === 'enum') {
@@ -133,19 +129,32 @@ function control(d, f, v) {
 function card(d) {
   const st = d.state || {};
   const dot = d.available === false ? 'off' : d.available ? 'on' : '';
-  return h('article', { class: 'card' },
-    h('div', { class: 'card-head' }, h('span', { class: 'dot ' + dot, title: d.available === false ? 'Sin conexión' : 'Conectado' }),
-      h('h3', {}, d.name),
-      d.features.some(chartable) ? h('button', { class: 'small', title: 'Histórico', 'aria-label': 'Ver histórico', onclick: () => openHistory(d) }, '📈') : null),
-    h('small', {}, [d.vendor, d.model].filter(Boolean).join(' · ')),
+  return h('article', { class: 'card' + (d.available === false ? ' offline' : '') },
+    h('div', { class: 'card-head' },
+      h('span', { class: 'dot ' + dot, title: d.available === false ? 'Sin conexión' : 'Conectado' }),
+      h('h3', {}, devTitle(d)),
+      h('span', { class: 'card-actions' },
+        d.features.some(chartable) ? h('button', { class: 'small ghost', title: 'Histórico', 'aria-label': 'Ver histórico', onclick: () => openHistory(d) }, '📈') : null,
+        isAdmin() ? h('button', { class: 'small ghost', title: 'Editar', 'aria-label': 'Editar dispositivo', onclick: () => openDevice(d) }, '✎') : null)),
+    h('small', {}, [d.label ? d.name : null, d.vendor, d.model].filter(Boolean).join(' · ')),
     d.features.map(f => control(d, f, st[f.property])));
 }
 
 function renderDevices() {
-  const grid = $('#devices');
+  const box = $('#rooms');
   cards.clear();
-  if (!devices.size) return grid.replaceChildren(h('p', { class: 'muted' }, 'No hay dispositivos todavía.'));
-  grid.replaceChildren(...[...devices.values()].map(d => { const c = card(d); cards.set(d.name, c); return c; }));
+  if (!devices.size) return box.replaceChildren(h('p', { class: 'muted' }, 'No hay dispositivos todavía. Empareja uno desde Administración.'));
+  const groups = new Map();
+  for (const d of devices.values()) {
+    const room = d.room || 'Sin habitación';
+    if (!groups.has(room)) groups.set(room, []);
+    groups.get(room).push(d);
+  }
+  const names = [...groups.keys()].sort((a, b) => (a === 'Sin habitación') - (b === 'Sin habitación') || a.localeCompare(b));
+  box.replaceChildren(...names.map(room => h('section', {}, h('h2', {}, room),
+    h('div', { class: 'grid' }, groups.get(room).sort((a, b) => devTitle(a).localeCompare(devTitle(b)))
+      .map(d => { const c = card(d); cards.set(d.name, c); return c; })))));
+  $('#room-list').replaceChildren(...names.filter(n => n !== 'Sin habitación').map(n => h('option', { value: n })));
 }
 
 function updateCard(name) {
@@ -153,6 +162,28 @@ function updateCard(name) {
   if (!d || !old) return;
   const c = card(d); old.replaceWith(c); cards.set(name, c);
 }
+
+// Diálogo de dispositivo (admin): nombre visible, habitación, quitar de la red
+let devEditing = null;
+function openDevice(d) {
+  devEditing = d;
+  $('#dev-title').textContent = d.name;
+  $('#dev-form').label.value = d.label || '';
+  $('#dev-form').room.value = d.room || '';
+  $('#dev-dialog').showModal();
+}
+$('#dev-form').addEventListener('submit', guard(async e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  await api(`/devices/${encodeURIComponent(devEditing.name)}/meta`, { method: 'PUT', body: f });
+  $('#dev-dialog').close(); toast('Dispositivo actualizado');
+}));
+$('#dev-cancel').addEventListener('click', () => $('#dev-dialog').close());
+$('#dev-remove').addEventListener('click', guard(async () => {
+  if (!confirm(`¿Quitar ${devEditing.name} de la red Zigbee? Tendrás que volver a emparejarlo.`)) return;
+  await api(`/devices/${encodeURIComponent(devEditing.name)}/remove`, { method: 'POST' });
+  $('#dev-dialog').close(); toast('Solicitud enviada a Zigbee2MQTT');
+}));
 
 $('#permit').addEventListener('click', guard(async () => {
   await api('/bridge/permit_join', { method: 'POST', body: { seconds: 120 } });
@@ -172,11 +203,9 @@ let chartDev = null;
 
 function openHistory(d) {
   chartDev = d;
-  const feats = d.features.filter(chartable);
-  // Prioriza sensores (solo lectura) sobre controles
-  feats.sort((a, b) => ((a.access & 2) - (b.access & 2)));
-  $('#chart-title').textContent = d.name;
-  $('#chart-prop').replaceChildren(...feats.map(f => h('option', { value: f.property }, f.label || f.name || f.property)));
+  const feats = d.features.filter(chartable).sort((a, b) => (a.access & 2) - (b.access & 2));  // sensores primero
+  $('#chart-title').textContent = devTitle(d);
+  $('#chart-prop').replaceChildren(...feats.map(f => h('option', { value: f.property }, labelOf(f))));
   $('#chart-dialog').showModal();
   loadChart();
 }
@@ -209,8 +238,7 @@ function drawChart(pts, f, hours) {
   const y = v => H - m.b - (v - lo) / (hi - lo) * (H - m.t - m.b);
 
   const axis = s('g', { class: 'axis' });
-  const yTicks = binary ? [0, 1] : [0, 1, 2, 3, 4].map(i => lo + (hi - lo) * i / 4);
-  for (const v of yTicks) {
+  for (const v of binary ? [0, 1] : [0, 1, 2, 3, 4].map(i => lo + (hi - lo) * i / 4)) {
     axis.append(s('line', { class: 'grid', x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }));
     axis.append(s('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, binary ? (v ? 'ON' : 'OFF') : +v.toFixed(1)));
   }
@@ -218,29 +246,24 @@ function drawChart(pts, f, hours) {
     const t = t0 + (t1 - t0) * i / 4;
     axis.append(s('text', { x: x(t), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === 4 ? 'end' : 'middle' }, fmtT(t)));
   }
-
   // Binario: escalones (el valor se mantiene hasta el siguiente cambio). Numérico: línea.
   let d = `M${x(pts[0][0])},${y(pts[0][1])}`;
-  for (let i = 1; i < pts.length; i++) {
-    const [t, v] = pts[i];
-    d += binary ? `H${x(t)}V${y(v)}` : `L${x(t)},${y(v)}`;
-  }
+  for (let i = 1; i < pts.length; i++) d += binary ? `H${x(pts[i][0])}V${y(pts[i][1])}` : `L${x(pts[i][0])},${y(pts[i][1])}`;
   if (binary) d += `H${x(t1)}`;
 
   const cross = s('line', { class: 'cross', y1: m.t, y2: H - m.b, visibility: 'hidden' });
   const dot = s('circle', { class: 'dot', r: 5, visibility: 'hidden' });
   const hit = s('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent' });
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Histórico de ${f.property}` },
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Histórico de ${labelOf(f)}` },
     axis, s('path', { class: 'series', d }), cross, dot, hit);
   const tip = h('div', { class: 'tip', hidden: true });
-
   hit.addEventListener('pointermove', e => {
     const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width;
     const t = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
-    let lo2 = 0, hi2 = pts.length - 1;  // búsqueda binaria del punto más cercano
-    while (lo2 < hi2) { const mid = (lo2 + hi2) >> 1; pts[mid][0] < t ? lo2 = mid + 1 : hi2 = mid; }
-    if (lo2 > 0 && t - pts[lo2 - 1][0] < pts[lo2][0] - t) lo2--;
-    const [pt, pv] = pts[lo2], cx = x(pt), cy = y(pv);
+    let a = 0, b = pts.length - 1;  // búsqueda binaria del punto más cercano
+    while (a < b) { const mid = (a + b) >> 1; pts[mid][0] < t ? a = mid + 1 : b = mid; }
+    if (a > 0 && t - pts[a - 1][0] < pts[a][0] - t) a--;
+    const [pt, pv] = pts[a], cx = x(pt), cy = y(pv);
     cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); dot.setAttribute('cx', cx); dot.setAttribute('cy', cy);
     cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
     tip.hidden = false; tip.textContent = `${fmtT(pt)} · ${fmtV(pv)}`;
@@ -252,49 +275,289 @@ function drawChart(pts, f, hours) {
   box.replaceChildren(svg, tip);
 }
 
-// ---------- Automatizaciones ----------
+// ---------- Escenas y automatizaciones ----------
+const SUN = { sunrise: 'amanecer', sunset: 'atardecer' };
 function describe(t) {
+  if (!t) return 'manual';
   if (t.time) return `cada día a las ${t.time}`;
+  if (t.sun) return `al ${SUN[t.sun]}${t.offset ? ` ${t.offset > 0 ? '+' : ''}${t.offset} min` : ''}`;
+  if (t.mode) return `al pasar a modo ${info.modes?.[t.mode] || t.mode}`;
   let s = `${t.device}.${t.property}`;
-  if ('to' in t) s += ` → ${t.to}`;
+  if ('to' in t) s += ` → ${fmt(t.to)}`;
   if ('above' in t) s += ` > ${t.above}`;
   if ('below' in t) s += ` < ${t.below}`;
   if (t.for) s += ` durante ${t.for}s`;
   return s;
 }
-
-const loadAutomations = guard(async () => {
-  const list = await api('/automations');
-  $('#automations').replaceChildren(...list.map(a => h('li', { class: a.enabled ? '' : 'muted' },
-    h('span', {}, h('strong', {}, a.name), ` — ${describe(a.trigger)}${a.enabled ? '' : ' (desactivada)'}`),
-    h('button', { class: 'small', onclick: guard(async () => { await api(`/automations/${encodeURIComponent(a.id)}/run`, { method: 'POST' }); toast(`Ejecutada: ${a.name}`); }) }, 'Ejecutar'))));
+const runRule = guard(async a => {
+  await api(`/automations/${encodeURIComponent(a.id)}/run`, { method: 'POST' });
+  toast(`Ejecutada: ${a.name}`);
 });
 
+function renderAutomations() {
+  const scenes = summary.filter(a => !a.trigger), autos = summary.filter(a => a.trigger);
+  const editBtn = a => isAdmin() ? h('button', { class: 'small ghost', 'aria-label': `Editar ${a.name}`, onclick: () => openEditor(a.id) }, '✎') : null;
+  $('#scenes').replaceChildren(...(scenes.length ? scenes.map(a => h('span', { class: 'scene' },
+    h('button', { onclick: () => runRule(a) }, `▶ ${a.name}`), editBtn(a)))
+    : [h('p', { class: 'muted' }, 'Sin escenas. Crea una automatización sin disparador.')]));
+  $('#automations').replaceChildren(...autos.map(a => h('li', { class: a.enabled ? '' : 'muted' },
+    h('span', {}, h('strong', {}, a.name), ` — ${describe(a.trigger)}${a.enabled ? '' : ' (desactivada)'}`),
+    h('span', { class: 'card-actions' }, h('button', { class: 'small', onclick: () => runRule(a) }, 'Ejecutar'), editBtn(a)))));
+}
+
+async function refreshAutomations() {
+  summary = await api('/automations');
+  if (isAdmin()) rules = await api('/automations/rules');
+  renderAutomations();
+}
+
 $('#reload').addEventListener('click', guard(async () => {
-  await api('/automations/reload', { method: 'POST' }); await loadAutomations(); toast('Automatizaciones recargadas');
+  await api('/automations/reload', { method: 'POST' }); await refreshAutomations(); toast('Automatizaciones recargadas');
+}));
+$('#new-rule').addEventListener('click', () => openEditor(null));
+
+// ---------- Editor visual de automatizaciones (admin) ----------
+const DAYS = [['mon', 'L'], ['tue', 'M'], ['wed', 'X'], ['thu', 'J'], ['fri', 'V'], ['sat', 'S'], ['sun', 'D']];
+const clone = o => JSON.parse(JSON.stringify(o));
+const readable = f => (f.access & 1) !== 0;
+const writable = f => (f.access & 2) !== 0;
+const featsOf = (name, pred = () => true) => (devices.get(name)?.features || []).filter(pred);
+let ed = null, edId = null;
+
+// <select> que normaliza el modelo si el valor actual no está entre las opciones
+function sel(options, value, set, rerender = false) {
+  if (options.length && !options.some(o => o[0] === value)) set(options[0][0]);
+  const cur = options.some(o => o[0] === value) ? value : options[0]?.[0];
+  return h('select', { onchange: e => { set(options[e.target.selectedIndex][0]); if (rerender) renderEditor(); } },
+    options.map(([v, l]) => h('option', { selected: v === cur }, l)));
+}
+
+function valueInput(f, value, set) {
+  if (f && f.type === 'binary') return sel([[f.value_on, fmt(f.value_on)], [f.value_off, fmt(f.value_off)]], value, set);
+  if (f && f.type === 'enum') return sel((f.values || []).map(v => [v, v]), value, set);
+  if (f && f.type === 'numeric') {
+    if (typeof value !== 'number') { value = f.value_min ?? 0; set(value); }
+    return h('input', { type: 'number', step: 'any', class: 'num', min: f.value_min, max: f.value_max, value,
+      oninput: e => set(Number(e.target.value)) });
+  }
+  return h('input', { value: value ?? '', placeholder: 'valor', oninput: e => set(e.target.value) });
+}
+
+function devProp(obj, pred) {
+  const devs = [...devices.values()].filter(d => d.features.some(pred));
+  if (!devs.length) return [h('em', { class: 'muted' }, 'No hay dispositivos compatibles')];
+  return [
+    sel(devs.map(d => [d.name, devTitle(d)]), obj.device, v => { obj.device = v; delete obj.property; }, true),
+    sel(featsOf(obj.device, pred).map(f => [f.property, labelOf(f)]), obj.property, v => (obj.property = v), true),
+  ];
+}
+
+const delBtn = fn => h('button', { type: 'button', class: 'small danger', 'aria-label': 'Quitar', onclick: () => { fn(); renderEditor(); } }, '✕');
+const opOf = (o, keys) => keys.find(k => k in o) || null;
+
+function triggerRow(r) {
+  const t = r.trigger;
+  const type = !t ? 'manual' : 'time' in t ? 'time' : 'sun' in t ? 'sun' : 'mode' in t ? 'mode' : 'device';
+  const row = [sel([['manual', 'Manual (escena)'], ['time', 'A una hora'], ['sun', 'Amanecer / atardecer'],
+    ['mode', 'Al cambiar de modo'], ['device', 'Cuando cambie un dispositivo']], type,
+  v => { r.trigger = { manual: null, time: { time: '08:00' }, sun: { sun: 'sunset', offset: 0 }, mode: { mode: 'fuera' }, device: {} }[v]; }, true)];
+  if (type === 'time') row.push(h('input', { type: 'time', value: t.time, required: true, oninput: e => (t.time = e.target.value) }));
+  if (type === 'sun') row.push(sel([['sunrise', 'Amanecer'], ['sunset', 'Atardecer']], t.sun, v => (t.sun = v)),
+    h('label', { class: 'inline-label' }, 'desfase', h('input', { type: 'number', class: 'num', value: t.offset || 0,
+      oninput: e => (t.offset = Number(e.target.value)) }), 'min'));
+  if (type === 'mode') row.push(sel(Object.entries(info.modes), t.mode, v => (t.mode = v)));
+  if (type === 'device') {
+    row.push(...devProp(t, readable));
+    const f = featsOf(t.device).find(x => x.property === t.property);
+    const op = opOf(t, ['to', 'above', 'below']) || 'change';
+    row.push(sel([['change', 'cambia'], ['to', 'pasa a'], ...(f?.type === 'numeric' ? [['above', 'supera'], ['below', 'baja de']] : [])], op,
+      v => { delete t.to; delete t.above; delete t.below; if (v !== 'change') t[v] = null; }, true));
+    if (op !== 'change') row.push(valueInput(f, t[op], v => (t[op] = v)));
+    row.push(h('label', { class: 'inline-label' }, 'durante', h('input', { type: 'number', min: 0, class: 'num', value: t.for ?? '',
+      placeholder: '0', oninput: e => { const n = Number(e.target.value); if (n > 0) t.for = n; else delete t.for; } }), 's'));
+  }
+  return h('div', { class: 'ed-row' }, row);
+}
+
+function conditionRow(conds, i) {
+  const c = conds[i];
+  const type = 'weekdays' in c ? 'weekdays' : 'mode' in c ? 'mode' : 'sun' in c ? 'sun' : 'device' in c ? 'device' : 'time';
+  const row = [sel([['time', 'Franja horaria'], ['weekdays', 'Días'], ['mode', 'Modo de casa'], ['sun', 'Día / noche'], ['device', 'Estado de dispositivo']], type,
+    v => { conds[i] = { time: { time_after: '20:00', time_before: '08:00' }, weekdays: { weekdays: ['mon', 'tue', 'wed', 'thu', 'fri'] },
+      mode: { mode: ['casa'] }, sun: { sun: 'night' }, device: { device: null } }[v]; }, true)];
+  if (type === 'time') {
+    c.time_after ||= '00:00'; c.time_before ||= '23:59';
+    row.push('de', h('input', { type: 'time', value: c.time_after, oninput: e => (c.time_after = e.target.value) }),
+      'a', h('input', { type: 'time', value: c.time_before, oninput: e => (c.time_before = e.target.value) }));
+  }
+  if (type === 'weekdays') row.push(...DAYS.map(([d, l]) => h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: c.weekdays.includes(d),
+    onchange: e => { c.weekdays = DAYS.map(x => x[0]).filter(x => (x === d ? e.target.checked : c.weekdays.includes(x))); } }), l)));
+  if (type === 'mode') {
+    c.mode = Array.isArray(c.mode) ? c.mode : [c.mode];
+    row.push(...Object.entries(info.modes).map(([k, l]) => h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: c.mode.includes(k),
+      onchange: e => { c.mode = Object.keys(info.modes).filter(x => (x === k ? e.target.checked : c.mode.includes(x))); } }), l)));
+  }
+  if (type === 'sun') row.push(sel([['night', 'Es de noche'], ['day', 'Es de día']], c.sun, v => (c.sun = v)));
+  if (type === 'device') {
+    row.push(...devProp(c, readable));
+    const f = featsOf(c.device).find(x => x.property === c.property);
+    const op = opOf(c, ['is', 'above', 'below']) || 'is';
+    row.push(sel([['is', 'es'], ...(f?.type === 'numeric' ? [['above', 'mayor que'], ['below', 'menor que']] : [])], op,
+      v => { delete c.is; delete c.above; delete c.below; c[v] = null; }, true), valueInput(f, c[op], v => (c[op] = v)));
+  }
+  row.push(delBtn(() => conds.splice(i, 1)));
+  return h('div', { class: 'ed-row' }, row);
+}
+
+function actionRow(acts, i) {
+  const a = acts[i], type = 'delay' in a ? 'delay' : 'device';
+  const row = [sel([['device', 'Controlar dispositivo'], ['delay', 'Esperar']], type,
+    v => { acts[i] = v === 'delay' ? { delay: 5 } : { device: null, set: {} }; }, true)];
+  if (type === 'delay') row.push(h('input', { type: 'number', min: 0, step: 'any', class: 'num', value: a.delay,
+    oninput: e => (a.delay = Number(e.target.value)) }), 'segundos');
+  else {
+    const devs = [...devices.values()].filter(d => d.features.some(writable));
+    row.push(sel(devs.map(d => [d.name, devTitle(d)]), a.device, v => { a.device = v; a.set = {}; }, true));
+    a.set ||= {};
+    row.push(h('div', { class: 'props' }, featsOf(a.device, writable).map(f => h('label', { class: 'prop' },
+      h('input', { type: 'checkbox', checked: f.property in a.set,
+        onchange: e => { if (e.target.checked) a.set[f.property] = null; else delete a.set[f.property]; renderEditor(); } }),
+      labelOf(f), f.property in a.set ? valueInput(f, a.set[f.property], v => (a.set[f.property] = v)) : null))));
+  }
+  row.push(h('span', { class: 'card-actions' },
+    i > 0 ? h('button', { type: 'button', class: 'small ghost', 'aria-label': 'Subir', onclick: () => { [acts[i - 1], acts[i]] = [acts[i], acts[i - 1]]; renderEditor(); } }, '↑') : null,
+    delBtn(() => acts.splice(i, 1))));
+  return h('div', { class: 'ed-row' }, row);
+}
+
+function renderEditor() {
+  const r = ed;
+  r.conditions ||= []; r.actions ||= [];
+  $('#ed-body').replaceChildren(
+    h('div', { class: 'ed-grid' },
+      h('label', { class: 'field' }, 'Identificador', h('input', { value: r.id || '', required: true, pattern: '[a-zA-Z0-9_\\-]{1,64}',
+        disabled: edId !== null, title: 'Letras, números, _ o -', oninput: e => (r.id = e.target.value) })),
+      h('label', { class: 'field' }, 'Nombre', h('input', { value: r.name || '', maxLength: 80, oninput: e => (r.name = e.target.value) })),
+      h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: r.enabled !== false,
+        onchange: e => { if (e.target.checked) delete r.enabled; else r.enabled = false; } }), 'Activada')),
+    h('h4', {}, 'Cuándo'), triggerRow(r),
+    h('h4', {}, 'Solo si… (opcional)'), r.conditions.map((_, i) => conditionRow(r.conditions, i)),
+    h('button', { type: 'button', class: 'small', onclick: () => { r.conditions.push({ time_after: '20:00', time_before: '08:00' }); renderEditor(); } }, '+ Condición'),
+    h('h4', {}, 'Qué hacer'), r.actions.map((_, i) => actionRow(r.actions, i)),
+    h('button', { type: 'button', class: 'small', onclick: () => { r.actions.push({ device: null, set: {} }); renderEditor(); } }, '+ Acción'));
+}
+
+function openEditor(id) {
+  edId = id;
+  const rule = rules.find(x => x.id === id);
+  ed = rule ? clone(rule) : { id: '', name: '', trigger: null, actions: [{ device: null, set: {} }] };
+  if (!('trigger' in ed)) ed.trigger = null;
+  $('#ed-title').textContent = rule ? `Editar: ${rule.name || rule.id}` : 'Nueva automatización';
+  $('#ed-delete').hidden = !rule;
+  renderEditor();
+  $('#ed-dialog').showModal();
+}
+
+async function saveRules(next) {
+  rules = await api('/automations/rules', { method: 'PUT', body: next });
+  summary = await api('/automations');
+  renderAutomations();
+}
+
+$('#ed-form').addEventListener('submit', guard(async e => {
+  e.preventDefault();
+  const r = clone(ed);
+  if (!r.conditions.length) delete r.conditions;
+  if (!r.trigger) delete r.trigger;
+  if (!r.name) delete r.name;
+  const next = edId === null ? [...rules, r] : rules.map(x => (x.id === edId ? r : x));
+  await saveRules(next);
+  $('#ed-dialog').close(); toast('Automatización guardada');
+}));
+$('#ed-cancel').addEventListener('click', () => $('#ed-dialog').close());
+$('#ed-delete').addEventListener('click', guard(async () => {
+  if (!confirm('¿Eliminar esta automatización?')) return;
+  await saveRules(rules.filter(x => x.id !== edId));
+  $('#ed-dialog').close(); toast('Automatización eliminada');
 }));
 
-// ---------- Admin ----------
+// ---------- Energía ----------
+const loadEnergy = guard(async () => {
+  const rows = await api('/energy');
+  if (!rows.length) return $('#energy').replaceChildren(h('p', { class: 'muted' }, 'No hay enchufes con medición de consumo.'));
+  const tot = k => rows.reduce((s, r) => s + r[k], 0);
+  const tile = (label, value) => h('div', { class: 'tile' }, h('small', {}, label), h('strong', {}, value));
+  $('#energy').replaceChildren(
+    h('div', { class: 'tiles' }, tile('Hoy', `${tot('today').toFixed(2)} kWh`), tile('7 días', `${tot('week').toFixed(2)} kWh`),
+      tile('30 días', `${tot('month').toFixed(2)} kWh`), tile('Coste 30 días', `${tot('cost_month').toFixed(2)} €`)),
+    h('table', {}, h('tr', {}, ['Dispositivo', 'Ahora', 'Hoy', '7 días', '30 días', 'Coste 30 d'].map(t => h('th', {}, t))),
+      rows.map(r => h('tr', {}, h('td', {}, r.label || r.device), h('td', {}, fmt(r.power, 'W')), h('td', {}, `${r.today} kWh`),
+        h('td', {}, `${r.week} kWh`), h('td', {}, `${r.month} kWh`), h('td', {}, `${r.cost_month.toFixed(2)} €`)))));
+});
+
+// ---------- Mi cuenta ----------
+function renderAccount() {
+  const on = !!me.totp_enabled;
+  $('#totp-status').textContent = on ? '✅ Activada' : '⚠️ Desactivada. Es muy recomendable activarla.';
+  $('#totp-start').hidden = on; $('#totp-disable').hidden = !on; $('#totp-setup').hidden = true;
+}
+$('#totp-start').addEventListener('click', guard(async () => {
+  const r = await api('/me/totp/setup', { method: 'POST' });
+  $('#totp-qr').src = r.qr; $('#totp-secret').textContent = r.secret;
+  $('#totp-setup').hidden = false; $('#totp-start').hidden = true;
+}));
+$('#totp-enable').addEventListener('submit', guard(async e => {
+  e.preventDefault();
+  await api('/me/totp/enable', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+  e.target.reset(); me.totp_enabled = 1; renderAccount(); toast('2FA activada');
+}));
+$('#totp-disable').addEventListener('submit', guard(async e => {
+  e.preventDefault();
+  await api('/me/totp/disable', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+  e.target.reset(); me.totp_enabled = 0; renderAccount(); toast('2FA desactivada');
+}));
+$('#pw-form').addEventListener('submit', guard(async e => {
+  e.preventDefault();
+  await api('/me/password', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+  e.target.reset(); toast('Contraseña cambiada. Vuelve a iniciar sesión.'); showLogin();
+}));
+
+const when = ts => new Date(ts * 1000).toLocaleString();
+const loadSessions = guard(async () => {
+  const list = await api('/me/sessions');
+  $('#sessions').replaceChildren(...list.map(sn => h('li', {},
+    h('span', {}, h('strong', {}, sn.current ? 'Esta sesión' : (sn.ip || '?')), ` — ${(sn.ua || '').slice(0, 60)} · desde ${sn.created ? when(sn.created) : '?'}`),
+    sn.current ? null : h('button', { class: 'small danger', onclick: guard(async () => { await api(`/me/sessions/${sn.id}`, { method: 'DELETE' }); loadSessions(); }) }, 'Cerrar'))));
+});
+$('#revoke-others').addEventListener('click', guard(async () => {
+  await api('/me/sessions/revoke-others', { method: 'POST' }); loadSessions(); toast('Otras sesiones cerradas');
+}));
+
+// ---------- Administración ----------
 const loadUsers = guard(async () => {
   const users = await api('/users');
   $('#users').replaceChildren(...users.map(u => h('li', {}, h('span', {}, `${u.username} (${u.role})${u.totp_enabled ? ' 🔐' : ''}`),
-    u.id === me.id ? null : h('button', { class: 'small danger', onclick: guard(async () => {
-      if (!confirm(`¿Borrar a ${u.username}?`)) return;
-      await api(`/users/${u.id}`, { method: 'DELETE' }); loadUsers(); loadAudit();
-    }) }, 'Borrar'))));
+    u.id === me.id ? h('em', { class: 'muted' }, 'tú') : h('span', { class: 'card-actions' },
+      h('button', { class: 'small', onclick: guard(async () => {
+        await api(`/users/${u.id}`, { method: 'PATCH', body: { role: u.role === 'admin' ? 'user' : 'admin' } }); loadUsers(); loadAudit();
+      }) }, u.role === 'admin' ? 'Hacer usuario' : 'Hacer admin'),
+      u.totp_enabled ? h('button', { class: 'small', onclick: guard(async () => {
+        if (!confirm(`¿Quitar la 2FA de ${u.username}?`)) return;
+        await api(`/users/${u.id}/reset-2fa`, { method: 'POST' }); loadUsers(); loadAudit();
+      }) }, 'Quitar 2FA') : null,
+      h('button', { class: 'small danger', onclick: guard(async () => {
+        if (!confirm(`¿Borrar a ${u.username}?`)) return;
+        await api(`/users/${u.id}`, { method: 'DELETE' }); loadUsers(); loadAudit();
+      }) }, 'Borrar')))));
 });
-
 $('#user-form').addEventListener('submit', guard(async e => {
   e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.target));
-  await api('/users', { method: 'POST', body: f });
+  await api('/users', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
   e.target.reset(); toast('Usuario creado'); loadUsers(); loadAudit();
 }));
-
 const loadAudit = guard(async () => {
-  const rows = await api('/audit');
-  $('#audit').replaceChildren(...rows.map(r => h('li', {},
-    `${new Date(r.ts * 1000).toLocaleString()}  ${r.username ?? '-'}  ${r.action}  ${r.detail ?? ''}`)));
+  const rows = await api('/audit?limit=200');
+  $('#audit').replaceChildren(...rows.map(r => h('li', {}, `${when(r.ts)}  ${r.username ?? '-'}  ${r.action}  ${r.detail ?? ''}`)));
 });
 
 // ---------- Tiempo real ----------
@@ -308,20 +571,25 @@ function connectWs() {
       const d = devices.get(m.device);
       if (!d) return;
       if (m.state) d.state = m.state;
-      if ('available' in m) d.available = m.available;
+      if ('available' in m) {
+        if (d.available !== false && m.available === false) toast(`⚠️ ${devTitle(d)} se ha desconectado`, true);
+        d.available = m.available;
+      }
       updateCard(m.device);
-    }
-    else if (m.type === 'bridge') {
+    } else if (m.type === 'bridge') {
       $('#bridge').textContent = `Zigbee: ${m.online ? 'en línea' : 'desconectado'}`;
       $('#bridge').className = 'pill ' + (m.online ? 'ok' : 'bad');
-    }
-    else if (m.type === 'bridge_event' && m.data && m.data.type === 'device_joined') {
+    } else if (m.type === 'mode') {
+      info.mode = m.mode; api('/info').then(i => { info = i; renderInfo(); }).catch(() => {});
+    } else if (m.type === 'bridge_event' && m.data && m.data.type === 'device_joined') {
       toast(`Nuevo dispositivo: ${m.data.data?.friendly_name ?? ''}`);
     }
   };
   sock.onclose = () => { if (me && ws === sock) setTimeout(connectWs, 3000); };
 }
 
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+
 (async () => {
-  try { me = await api('/me'); showApp(); } catch { showLogin(); }
+  try { me = await api('/me'); await showApp(); } catch { showLogin(); }
 })();

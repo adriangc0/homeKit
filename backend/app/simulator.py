@@ -51,21 +51,35 @@ STATE = {
 }
 
 
+def apply_set(name: str, data) -> bool:
+    """Aplica un comando /set al estado simulado. Devuelve True si el dispositivo existe."""
+    if name not in STATE or not isinstance(data, dict):
+        return False
+    s = STATE[name]
+    if data.get("state") == "TOGGLE":
+        data = {**data, "state": "OFF" if s.get("state") == "ON" else "ON"}
+    s.update({k: v for k, v in data.items() if k in s})  # ignora propiedades que no existen
+    if name == "enchufe_tele":
+        s["power"] = 85.0 if s["state"] == "ON" else 0.0
+    return True
+
+
 async def pub(c: aiomqtt.Client, name: str) -> None:
     await c.publish(f"{B}/{name}", json.dumps(STATE[name]), retain=True)
 
 
+# random (no secrets) es correcto aquí: solo genera datos simulados, nada criptográfico.
 async def sensors(c: aiomqtt.Client) -> None:
     while True:
         await asyncio.sleep(10)
         s = STATE["sensor_pasillo"]
-        s["temperature"] = round(s["temperature"] + random.uniform(-0.3, 0.3), 1)
-        if random.random() < 0.2:
+        s["temperature"] = round(s["temperature"] + random.uniform(-0.3, 0.3), 1)  # nosec B311
+        if random.random() < 0.2:  # nosec B311
             s["occupancy"] = not s["occupancy"]
         await pub(c, "sensor_pasillo")
         tv = STATE["enchufe_tele"]
         if tv["state"] == "ON":
-            tv["power"] = round(random.uniform(70, 110), 1)
+            tv["power"] = round(random.uniform(70, 110), 1)  # nosec B311
             await pub(c, "enchufe_tele")
 
 
@@ -91,16 +105,9 @@ async def main() -> None:
                 await c.publish(topic.replace("/request/", "/response/"), json.dumps({"status": "ok", "data": data}))
                 continue
             name = topic[len(B) + 1: -len("/set")]
-            if name not in STATE or not isinstance(data, dict):
-                continue
-            s = STATE[name]
-            if data.get("state") == "TOGGLE":
-                data["state"] = "OFF" if s.get("state") == "ON" else "ON"
-            s.update(data)
-            if name == "enchufe_tele":
-                s["power"] = 85.0 if s["state"] == "ON" else 0.0
-            await pub(c, name)
+            if apply_set(name, data):
+                await pub(c, name)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     asyncio.run(main())

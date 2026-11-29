@@ -2,6 +2,19 @@
 
 Sistema domótico propio que funciona **sin nube**: tus bombillas, enchufes y sensores se controlan desde tu red local, con un panel web y automatizaciones escritas por ti.
 
+## Funcionalidades
+
+| Área | Qué incluye |
+|---|---|
+| **Control** | Panel web en tiempo real (WebSocket), controles generados automáticamente para cada dispositivo, **habitaciones** y nombres visibles, aviso cuando un dispositivo se desconecta, emparejar y quitar dispositivos Zigbee |
+| **Escenas** | Botones de un toque, por ejemplo "Película" o "Apagar todo" |
+| **Automatizaciones** | **Editor visual** en el panel o YAML a mano. Disparadores: hora, **amanecer/atardecer** (calculados en local), cambio de **modo** o de un dispositivo (con *durante X s*). Condiciones: franja horaria, días, modo, día/noche, estado de un dispositivo |
+| **Modos de casa** | En casa · Fuera · Noche · Vacaciones. Las automatizaciones pueden reaccionar a ellos |
+| **Simulación de presencia** | En modo *Vacaciones* enciende y apaga luces al azar desde el atardecer, para que la casa parezca habitada |
+| **Histórico y energía** | Gráficas de cualquier sensor (1 h a 30 días), kWh consumidos por enchufe y coste estimado |
+| **Cuentas** | Usuarios con roles, 2FA (TOTP), cambio de contraseña, **sesiones abiertas** con cierre remoto, registro de actividad |
+| **App móvil** | Se puede instalar en el móvil (PWA) y se adapta al modo oscuro |
+
 ## Arquitectura
 
 ```
@@ -29,6 +42,9 @@ Navegador ──HTTPS──► Caddy (TLS local) ──────────�
   - Contraseñas con Argon2.
   - **Verificación en dos pasos (TOTP)** opcional por usuario, con QR para Aegis o Google Authenticator. Los códigos ya usados se rechazan.
   - Cambio de contraseña desde el panel, que cierra todas las sesiones abiertas.
+  - Lista de sesiones abiertas con cierre individual o de todas las demás. Los WebSocket de sesiones revocadas se cierran solos.
+  - Límite de intentos por IP (5) y por usuario (20), que frena también los ataques distribuidos desde muchas IP.
+  - Siempre queda al menos un administrador.
   - Sesiones en una cookie `HttpOnly`, `Secure` y `SameSite=Strict`, guardadas como hash.
   - Bloqueo tras 5 intentos fallidos.
   - Protección contra CSRF (cabecera obligatoria) y comprobación de `Origin` en el WebSocket.
@@ -101,10 +117,20 @@ docker compose pull && docker compose up -d --build                # actualizar
 ### Dispositivos Wi-Fi (Shelly / ESPHome / Tasmota)
 Hablan MQTT de forma nativa. En `docker-compose.yml`, añade `edge` a las redes de `mosquitto` y descomenta el puerto `1883`. Después crea un usuario MQTT por dispositivo con su ACL. *(Pendiente: adaptador en el backend para su formato de topics.)*
 
+## Calidad y seguridad del código
+
+```bash
+cd backend && pip install -r requirements-dev.txt
+python -m pytest                               # tests + cobertura (falla si la cobertura baja del 90 %)
+python -m bandit -r app -c pyproject.toml      # análisis estático de seguridad
+python -m pip_audit -r requirements.txt        # vulnerabilidades conocidas en dependencias
+```
+Estado actual: **61 tests**, **≈98 % de cobertura** (contando ramas), `bandit` sin incidencias y `pip-audit` sin vulnerabilidades conocidas.
+
 ## Desarrollo
 
 ```bash
-cd backend && pip install -r requirements.txt pytest && python -m pytest -q
+cd backend && pip install -r requirements-dev.txt && python -m pytest
 ```
 
 **Probar en tu PC sin Docker** (broker MQTT `amqtt` + backend + simulador en un único proceso; solo `127.0.0.1`, sin HTTPS):
@@ -116,7 +142,8 @@ python ../scripts/dev.py     # http://localhost:8000 — la primera vez imprime 
 ## Próximos pasos
 - [ ] Adaptadores para Shelly/ESPHome y Matter
 - [ ] TLS en MQTT (8883) para dispositivos Wi-Fi
-- [ ] Editor de automatizaciones y escenas en el panel
+- [x] Editor de automatizaciones y escenas en el panel
+- [x] Modos de casa, simulación de presencia, amanecer/atardecer, energía, sesiones, PWA
 - [x] Histórico de sensores y consumo eléctrico (gráficas)
 - [x] 2FA (TOTP)
 - [ ] Notificaciones (ntfy autoalojado)

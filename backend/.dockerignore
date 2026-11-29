@@ -1,0 +1,7 @@
+.venv
+tests
+dev-data
+.coverage
+.pytest_cache
+__pycache__
+*.db

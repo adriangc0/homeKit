@@ -37,9 +37,12 @@ services:
       MQTT_PASSWORD: ${HOMEKIT_MQTT_PASSWORD}
       TIMEZONE: ${TZ:-Europe/Madrid}
       COOKIE_SECURE: "true"
+      LATITUDE: ${LATITUDE:-40.4168}
+      LONGITUDE: ${LONGITUDE:--3.7038}
+      ENERGY_PRICE: ${ENERGY_PRICE:-0.15}
     volumes:
       - backend-data:/data
-      - ./config/automations.yaml:/config/automations.yaml:ro
+      - ./config:/config   # escribible: el editor del panel guarda aquí automations.yaml (+ .bak)
     networks: [iot]
     read_only: true
     tmpfs: [/tmp]

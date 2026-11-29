@@ -62,3 +62,29 @@ code { font: 13px ui-monospace, monospace; word-break: break-all; }
 #toast { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%) translateY(150%); background: var(--fg); color: var(--bg); padding: .6rem 1rem; border-radius: 8px; transition: transform .25s; }
 #toast.show { transform: translateX(-50%); }
 #toast.error { background: var(--bad); color: #fff; }
+/* ---- v0.4: pestañas, escenas, editor, energía ---- */
+.small-text { font-size: .8rem; }
+.mode select { padding: .2rem .4rem; }
+.tabs { display: flex; gap: .25rem; padding: .4rem 1.2rem 0; background: var(--card); border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs button { background: none; color: var(--muted); border-radius: 8px 8px 0 0; border-bottom: 2px solid transparent; }
+.tabs button.active { color: var(--fg); border-bottom-color: var(--accent); }
+button.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+.card-actions { display: inline-flex; gap: .3rem; margin-left: auto; align-items: center; }
+.card.offline { opacity: .6; }
+.scenes { display: flex; flex-wrap: wrap; gap: .5rem; }
+.scene { display: inline-flex; gap: .25rem; align-items: center; }
+dialog.wide { width: min(980px, 96vw); }
+.dialog-foot { display: flex; gap: .5rem; margin-top: 1rem; align-items: center; }
+.field { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; color: var(--muted); margin-bottom: .6rem; }
+.field input { color: var(--fg); }
+.ed-grid { display: grid; grid-template-columns: 1fr 2fr auto; gap: .6rem; align-items: end; }
+.ed-row { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; padding: .5rem; border: 1px solid var(--line); border-radius: 8px; margin-bottom: .4rem; }
+#ed-body h4 { margin: 1rem 0 .4rem; }
+.num { width: 6rem; }
+.chip, .prop, .inline-label { display: inline-flex; align-items: center; gap: .3rem; font-size: .9rem; }
+.chip input, .prop input[type=checkbox] { width: auto; }
+.props { display: flex; flex-wrap: wrap; gap: .4rem .9rem; flex-basis: 100%; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .8rem; margin-bottom: 1rem; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; display: flex; flex-direction: column; }
+.tile strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { header { flex-wrap: wrap; } .ed-grid { grid-template-columns: 1fr; } }

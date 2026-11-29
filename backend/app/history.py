@@ -5,6 +5,7 @@ import time
 from . import db
 
 HEARTBEAT = 300      # si el valor no cambia, guarda como mucho un punto cada 5 min
+MAX_GAP = 3600       # tramo máximo al integrar energía (dispositivo sin datos)
 MAX_POINTS = 300     # puntos máximos devueltos por consulta (se agregan por intervalos)
 
 
@@ -49,6 +50,20 @@ class History:
         rows = db.q("SELECT AVG(ts) t, AVG(value) v FROM history WHERE device=? AND property=? AND ts>=? "
                     "GROUP BY CAST((ts-?)/? AS INTEGER) ORDER BY t", (device, prop, since, since, bucket))
         return [[round(r["t"], 1), round(r["v"], 3)] for r in rows]
+
+    def energy_kwh(self, device: str, prop: str, since: float, now: float | None = None) -> float:
+        """Integra la potencia (W) en el tiempo: cada valor se mantiene hasta el siguiente (máx. 1 h por tramo)."""
+        now = now or time.time()
+        rows = db.q("SELECT ts, value FROM history WHERE device=? AND property=? AND ts<? ORDER BY ts DESC LIMIT 1",
+                    (device, prop, since))
+        rows = [(since, rows[0]["value"])] if rows else []
+        rows += [(r["ts"], r["value"]) for r in db.q(
+            "SELECT ts, value FROM history WHERE device=? AND property=? AND ts>=? AND ts<? ORDER BY ts",
+            (device, prop, since, now))]
+        wh = 0.0
+        for (t, v), nxt in zip(rows, [r[0] for r in rows[1:]] + [now]):
+            wh += max(v, 0) * min(nxt - t, MAX_GAP) / 3600
+        return round(wh / 1000, 3)
 
     def prune(self) -> None:
         db.q("DELETE FROM history WHERE ts<?", (time.time() - self.days * 86400,))
