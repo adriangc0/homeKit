@@ -29,14 +29,18 @@ Para revisar el diseño hay capturas automáticas: `HK_PASSWORD=... python scrip
 ```
 Dispositivos Zigbee ─radio─► Antena USB ─► Zigbee2MQTT ─┐
                                                         ├─► Mosquitto (MQTT, usuarios + ACL) ◄─► Backend HomeKit (Python/FastAPI)
-(futuro) Shelly / ESPHome por Wi-Fi ────────────────────┘                                          │  · API + WebSocket
-                                                                                                   │  · motor de automatizaciones
-Navegador ──HTTPS──► Caddy (TLS local) ─────────────────────────────────────────────────────────────┘  · usuarios, roles, auditoría
+ESPHome / Tasmota / Shelly (Wi-Fi, autodescubrimiento) ─┘                                         │  · API + WebSocket + panel web
+                                                                                                  │  · rutinas, modos, presencia
+Navegador / móvil ──HTTPS──► Caddy (TLS local) ───────────────────────────────────────────────────┤  · usuarios, 2FA, auditoría
+                                                                                                  │  · histórico, energía, copias
+App ntfy en el móvil ◄── ntfy propio (opcional) ◄─────────────── avisos ──────────────────────────┘
 ```
 
 | Pieza | Qué hace |
 |---|---|
-| **Zigbee2MQTT** | Traduce Zigbee a MQTT. Es compatible con más de 4.000 dispositivos. Es la única pieza que no es nuestra. |
+| **Zigbee2MQTT** | Traduce Zigbee a MQTT. Es compatible con más de 4.000 dispositivos. |
+| **Autodescubrimiento MQTT** | Incorpora dispositivos Wi-Fi (ESPHome, Tasmota, Shelly) sin código específico para cada marca. |
+| **ntfy** (opcional) | Servidor propio de avisos para la app del móvil. |
 | **Mosquitto** | Bus de mensajes. Sin acceso anónimo; cada cliente tiene su usuario y sus topics permitidos (ACL). |
 | **backend/** | Nuestro código: registro de dispositivos, validación de comandos, automatizaciones, usuarios y panel web. |
 | **Caddy** | HTTPS con una autoridad certificadora local (`tls internal`). Es el único servicio con puertos abiertos. |
@@ -165,7 +169,7 @@ python -m pytest                               # tests + cobertura (falla si la 
 python -m bandit -r app -c pyproject.toml      # análisis estático de seguridad
 python -m pip_audit -r requirements.txt        # vulnerabilidades conocidas en dependencias
 ```
-Estado actual: **89 tests**, **≈98 % de cobertura** (contando ramas), `bandit` sin incidencias y `pip-audit` sin vulnerabilidades conocidas.
+Estado actual: **98 tests**, **≈98 % de cobertura** (contando ramas), `bandit` sin incidencias y `pip-audit` sin vulnerabilidades conocidas.
 
 ## Desarrollo
 
