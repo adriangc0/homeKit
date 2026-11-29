@@ -1,0 +1,20 @@
+# scripts/setup.sh lo copia a data/configuration.yaml (ignorado por git: contendrá la clave de red).
+# Zigbee2MQTT sustituye GENERATE por claves aleatorias en el primer arranque.
+version: 4
+homeassistant:
+  enabled: false
+frontend:
+  enabled: false          # usamos nuestro propio panel
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://mosquitto:1883   # usuario/contraseña llegan por variables de entorno
+serial:
+  port: /dev/zigbee
+  adapter: ember          # Sonoff ZBDongle-E. Para ZBDongle-P (CC2652P) usa: zstack
+advanced:
+  network_key: GENERATE   # clave de cifrado Zigbee única para tu casa
+  pan_id: GENERATE
+  ext_pan_id: GENERATE
+  log_level: info
+availability:
+  enabled: true

@@ -1,0 +1,109 @@
+# 🏠 HomeKit — domótica local, segura y 100 % tuya
+
+Sistema domótico propio que funciona **sin nube**: tus bombillas, enchufes y sensores se controlan desde tu red local, con un panel web y automatizaciones escritas por ti.
+
+## Arquitectura
+
+```
+Dispositivos Zigbee ─radio─► Antena USB ─► Zigbee2MQTT ─┐
+                                                        ├─► Mosquitto (MQTT, usuarios + ACL) ◄─► Backend HomeKit (Python/FastAPI)
+(futuro) Shelly / ESPHome por Wi-Fi ────────────────────┘                                          │  · API + WebSocket
+                                                                                                   │  · motor de automatizaciones
+Navegador ──HTTPS──► Caddy (TLS local) ─────────────────────────────────────────────────────────────┘  · usuarios, roles, auditoría
+```
+
+| Pieza | Qué hace |
+|---|---|
+| **Zigbee2MQTT** | Traduce Zigbee a MQTT. Es compatible con más de 4.000 dispositivos. Es la única pieza que no es nuestra. |
+| **Mosquitto** | Bus de mensajes. Sin acceso anónimo; cada cliente tiene su usuario y sus topics permitidos (ACL). |
+| **backend/** | Nuestro código: registro de dispositivos, validación de comandos, automatizaciones, usuarios y panel web. |
+| **Caddy** | HTTPS con una autoridad certificadora local (`tls internal`). Es el único servicio con puertos abiertos. |
+| **simulator** | Dispositivos falsos para desarrollar sin hardware. |
+
+## Seguridad incluida
+
+- **Sin nube ni internet**: la red Docker `iot` es `internal`, así que Mosquitto, Zigbee2MQTT y el backend no tienen salida a internet.
+- **Zigbee cifrado** con una clave de red única que se genera en el primer arranque.
+- **MQTT** con autenticación y ACL por cliente. Las contraseñas se generan aleatoriamente en `.env` (permisos 600).
+- **Panel web**:
+  - Contraseñas con Argon2.
+  - Sesiones en una cookie `HttpOnly`, `Secure` y `SameSite=Strict`, guardadas como hash.
+  - Bloqueo tras 5 intentos fallidos.
+  - Protección contra CSRF (cabecera obligatoria) y comprobación de `Origin` en el WebSocket.
+  - Cabeceras CSP, anti-clickjacking, etc.
+  - Sin `innerHTML`: no hay XSS a través de nombres de dispositivos.
+- **Comandos validados**: el backend solo envía propiedades escribibles y con valores dentro de rango, según la descripción del dispositivo. No acepta MQTT arbitrario desde la web.
+- **Roles** (`admin` / `user`) y **registro de auditoría** de cada acción.
+- **Contenedores endurecidos**: usuario no root, sistema de archivos de solo lectura, `cap_drop: ALL` y `no-new-privileges`.
+
+## Puesta en marcha (PC con Linux)
+
+Requisitos: Docker y Docker Compose (`curl -fsSL https://get.docker.com | sh`), `openssl`.
+
+```bash
+./scripts/setup.sh                       # genera secretos, usuarios MQTT y te pide el usuario admin
+docker compose --profile sim up -d       # arranca con dispositivos SIMULADOS
+```
+
+Abre `https://<HOMEKIT_HOST>`. El navegador avisará del certificado local; acéptalo o instala la CA de Caddy (ver más abajo).
+
+### Con hardware real
+1. Conecta la antena y localízala: `ls /dev/serial/by-id/`. Pon esa ruta en `ZIGBEE_ADAPTER` dentro de `.env`.
+2. Si tu antena es la ZBDongle-**P**, cambia `adapter: ember` por `zstack` en `zigbee2mqtt/data/configuration.yaml`.
+3. `docker compose --profile sim down && docker compose --profile zigbee up -d`
+4. En el panel: **Administración → Permitir emparejar** y pon el dispositivo en modo emparejamiento. El nombre que asigna Zigbee2MQTT se puede cambiar después. Usa nombres sencillos como `luz_salon`, porque son los que aparecen en las automatizaciones.
+
+### Lista de compra recomendada
+| Qué | Ejemplo | ≈ € |
+|---|---|---|
+| Antena Zigbee | Sonoff ZBDongle-E (con cable alargador USB, para alejarla del PC) | 25 |
+| Bombillas | IKEA TRÅDFRI / Aqara | 8–15 |
+| Enchufes con medición | Sonoff S26R2ZB, Nous A1Z | 10–15 |
+| Sensores | Aqara movimiento / puerta / temperatura | 10–20 |
+
+Evita los aparatos "Wi-Fi + app" baratos (Tuya/Smart Life): dependen de la nube.
+
+## Automatizaciones
+
+Se definen en [`config/automations.yaml`](config/automations.yaml), que está comentado y trae ejemplos. Tras editarlo, pulsa **Recargar archivo** en el panel; si hay errores, te los muestra.
+
+```yaml
+- id: pasillo_apagar
+  trigger: {device: sensor_pasillo, property: occupancy, to: false, for: 60}
+  actions:
+    - {device: luz_pasillo, set: {state: "OFF"}}
+```
+
+## Operación
+
+```bash
+docker compose logs -f backend                                    # ver logs
+docker compose run --rm --no-deps backend python -m app.cli set-password admin   # restablecer contraseña
+docker compose pull && docker compose up -d --build                # actualizar
+```
+
+**Copias de seguridad**: `.env`, `zigbee2mqtt/data/` (contiene la clave de red: si la pierdes, tendrás que volver a emparejar todo) y el volumen `homekit_backend-data`.
+
+**Confiar en el certificado local**: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .` e instálalo en tus dispositivos.
+
+## Recomendaciones de red (fuera del código)
+
+- **Acceso desde fuera de casa solo por VPN** (WireGuard o Tailscale). No abras puertos en el router.
+- Cuando añadas dispositivos Wi-Fi, ponlos en una **VLAN o red de invitados sin internet**.
+
+### Dispositivos Wi-Fi (Shelly / ESPHome / Tasmota)
+Hablan MQTT de forma nativa. En `docker-compose.yml`, añade `edge` a las redes de `mosquitto` y descomenta el puerto `1883`. Después crea un usuario MQTT por dispositivo con su ACL. *(Pendiente: adaptador en el backend para su formato de topics.)*
+
+## Desarrollo
+
+```bash
+cd backend && pip install -r requirements.txt pytest && python -m pytest -q
+```
+
+## Próximos pasos
+- [ ] Adaptadores para Shelly/ESPHome y Matter
+- [ ] TLS en MQTT (8883) para dispositivos Wi-Fi
+- [ ] Editor de automatizaciones y escenas en el panel
+- [ ] Histórico de sensores y consumo eléctrico (gráficas)
+- [ ] Notificaciones (ntfy autoalojado) y 2FA (TOTP)
+- [ ] Copias de seguridad automáticas

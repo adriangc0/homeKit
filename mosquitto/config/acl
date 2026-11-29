@@ -1,0 +1,7 @@
+# Cada cliente solo puede tocar sus topics
+user zigbee2mqtt
+topic readwrite zigbee2mqtt/#
+
+user homekit
+topic readwrite zigbee2mqtt/#
+topic readwrite homekit/#

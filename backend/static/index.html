@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HomeKit</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<section id="login" hidden>
+  <form id="login-form" class="panel narrow">
+    <h1>🏠 HomeKit</h1>
+    <input name="username" placeholder="Usuario" autocomplete="username" required>
+    <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+    <button>Entrar</button>
+    <p id="login-error" class="error"></p>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <header>
+    <h1>🏠 HomeKit</h1>
+    <span id="bridge" class="pill">Zigbee: …</span>
+    <span class="spacer"></span>
+    <span id="who"></span>
+    <button id="logout" class="small">Salir</button>
+  </header>
+  <main>
+    <h2>Dispositivos</h2>
+    <div id="devices" class="grid"></div>
+
+    <h2>Automatizaciones <button id="reload" class="small" hidden>Recargar archivo</button></h2>
+    <ul id="automations" class="list"></ul>
+
+    <section id="admin" hidden>
+      <h2>Administración</h2>
+      <div class="panel">
+        <h3>Emparejar dispositivo Zigbee</h3>
+        <p>Pon el dispositivo en modo emparejamiento y pulsa:</p>
+        <button id="permit">Permitir emparejar 2 min</button>
+      </div>
+      <div class="panel">
+        <h3>Usuarios</h3>
+        <ul id="users" class="list"></ul>
+        <form id="user-form" class="inline">
+          <input name="username" placeholder="usuario" required pattern="[a-zA-Z0-9_.\-]{3,32}">
+          <input name="password" type="password" placeholder="contraseña (mín. 10)" minlength="10" required>
+          <select name="role"><option value="user">usuario</option><option value="admin">admin</option></select>
+          <button>Crear</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h3>Registro de actividad</h3>
+        <ul id="audit" class="list mono"></ul>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast"></div>
+</body>
+</html>

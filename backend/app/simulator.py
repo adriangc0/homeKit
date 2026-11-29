@@ -1,0 +1,102 @@
+"""Simula Zigbee2MQTT con dispositivos falsos para probar el sistema sin hardware."""
+import asyncio
+import json
+import random
+
+import aiomqtt
+
+from .config import settings
+
+B = settings.z2m_base_topic
+
+
+def binary(p, on="ON", off="OFF", access=7):
+    f = {"type": "binary", "name": p, "property": p, "value_on": on, "value_off": off, "access": access}
+    if access & 2:
+        f["value_toggle"] = "TOGGLE"
+    return f
+
+
+def numeric(p, lo=None, hi=None, unit=None, access=7):
+    f = {"type": "numeric", "name": p, "property": p, "access": access}
+    if lo is not None:
+        f.update(value_min=lo, value_max=hi)
+    if unit:
+        f["unit"] = unit
+    return f
+
+
+def dev(name, ieee, vendor, model, desc, exposes, kind="Router"):
+    return {"friendly_name": name, "ieee_address": ieee, "type": kind,
+            "definition": {"vendor": vendor, "model": model, "description": desc, "exposes": exposes}}
+
+
+LIGHT = [binary("state"), numeric("brightness", 0, 254)]
+DEVICES = [
+    {"friendly_name": "Coordinator", "ieee_address": "0x00", "type": "Coordinator", "definition": None},
+    dev("luz_salon", "0x01", "IKEA", "LED2101G4", "Bombilla TRADFRI E27",
+        [{"type": "light", "features": LIGHT + [numeric("color_temp", 250, 454, "mired")]}]),
+    dev("luz_pasillo", "0x02", "IKEA", "LED2102G3", "Bombilla TRADFRI GU10", [{"type": "light", "features": LIGHT}]),
+    dev("enchufe_tele", "0x03", "SONOFF", "S26R2ZB", "Enchufe inteligente",
+        [{"type": "switch", "features": [binary("state")]}, numeric("power", unit="W", access=1)]),
+    dev("sensor_pasillo", "0x04", "Aqara", "RTCGQ11LM", "Sensor de movimiento",
+        [binary("occupancy", True, False, access=1), numeric("temperature", unit="°C", access=1),
+         numeric("battery", 0, 100, "%", access=1)], "EndDevice"),
+]
+STATE = {
+    "luz_salon": {"state": "OFF", "brightness": 180, "color_temp": 370},
+    "luz_pasillo": {"state": "OFF", "brightness": 120},
+    "enchufe_tele": {"state": "ON", "power": 85.0},
+    "sensor_pasillo": {"occupancy": False, "temperature": 21.5, "battery": 93},
+}
+
+
+async def pub(c: aiomqtt.Client, name: str) -> None:
+    await c.publish(f"{B}/{name}", json.dumps(STATE[name]), retain=True)
+
+
+async def sensors(c: aiomqtt.Client) -> None:
+    while True:
+        await asyncio.sleep(10)
+        s = STATE["sensor_pasillo"]
+        s["temperature"] = round(s["temperature"] + random.uniform(-0.3, 0.3), 1)
+        if random.random() < 0.2:
+            s["occupancy"] = not s["occupancy"]
+        await pub(c, "sensor_pasillo")
+
+
+async def main() -> None:
+    async with aiomqtt.Client(settings.mqtt_host, settings.mqtt_port, username=settings.mqtt_user,
+                              password=settings.mqtt_password, identifier="homekit-simulator") as c:
+        await c.publish(f"{B}/bridge/state", json.dumps({"state": "online"}), retain=True)
+        await c.publish(f"{B}/bridge/devices", json.dumps(DEVICES), retain=True)
+        for n in STATE:
+            await c.publish(f"{B}/{n}/availability", json.dumps({"state": "online"}), retain=True)
+            await pub(c, n)
+        await c.subscribe(f"{B}/+/set")
+        await c.subscribe(f"{B}/bridge/request/#")
+        _task = asyncio.create_task(sensors(c))
+        print("Simulador listo:", ", ".join(STATE), flush=True)
+        async for m in c.messages:
+            topic = str(m.topic)
+            try:
+                data = json.loads(m.payload)
+            except (ValueError, TypeError):
+                continue
+            if "/bridge/request/" in topic:
+                await c.publish(topic.replace("/request/", "/response/"), json.dumps({"status": "ok", "data": data}))
+                continue
+            name = topic[len(B) + 1: -len("/set")]
+            if name not in STATE or not isinstance(data, dict):
+                continue
+            s = STATE[name]
+            if data.get("state") == "TOGGLE":
+                data["state"] = "OFF" if s.get("state") == "ON" else "ON"
+            s.update(data)
+            if name == "enchufe_tele":
+                s["power"] = 85.0 if s["state"] == "ON" else 0.0
+            await pub(c, name)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -1,0 +1,86 @@
+name: homekit
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    volumes:
+      - ./mosquitto/config:/mosquitto/config:ro
+      - mosquitto-data:/mosquitto/data
+    networks: [iot]
+    # Para dispositivos Wi-Fi (Shelly/ESPHome) en tu LAN: añade "edge" a networks
+    # y descomenta el puerto. Ver README > Dispositivos Wi-Fi.
+    # ports: ["1883:1883"]
+
+  zigbee2mqtt:
+    image: koenkk/zigbee2mqtt:latest   # fija una versión (p.ej. 2.x.y) cuando lo tengas estable
+    profiles: [zigbee]
+    restart: unless-stopped
+    depends_on: [mosquitto]
+    environment:
+      TZ: ${TZ:-Europe/Madrid}
+      ZIGBEE2MQTT_CONFIG_MQTT_USER: zigbee2mqtt
+      ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${Z2M_MQTT_PASSWORD}
+    volumes:
+      - ./zigbee2mqtt/data:/app/data
+      - /run/udev:/run/udev:ro
+    devices:
+      - ${ZIGBEE_ADAPTER:-/dev/ttyUSB0}:/dev/zigbee
+    networks: [iot]
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on: [mosquitto]
+    environment:
+      MQTT_USER: homekit
+      MQTT_PASSWORD: ${HOMEKIT_MQTT_PASSWORD}
+      TIMEZONE: ${TZ:-Europe/Madrid}
+      COOKIE_SECURE: "true"
+    volumes:
+      - backend-data:/data
+      - ./config/automations.yaml:/config/automations.yaml:ro
+    networks: [iot]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Dispositivos falsos para probar sin hardware: docker compose --profile sim up -d
+  simulator:
+    build: ./backend
+    profiles: [sim]
+    command: ["python", "-m", "app.simulator"]
+    restart: unless-stopped
+    depends_on: [mosquitto]
+    environment:
+      MQTT_USER: zigbee2mqtt
+      MQTT_PASSWORD: ${Z2M_MQTT_PASSWORD}
+    networks: [iot]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [backend]
+    ports: ["80:80", "443:443"]
+    environment:
+      HOMEKIT_HOST: ${HOMEKIT_HOST:-localhost}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [iot, edge]
+
+networks:
+  iot:
+    internal: true   # sin salida a internet: los servicios IoT no pueden "llamar a casa"
+  edge: {}
+
+volumes:
+  mosquitto-data:
+  backend-data:
+  caddy-data:
+  caddy-config:

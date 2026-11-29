@@ -1,0 +1,37 @@
+# Automatizaciones. Tras editar: botón "Recargar archivo" en el panel (admin).
+# ⚠ Pon SIEMPRE entre comillas las horas ("07:30") y los valores ON/OFF ("ON").
+#
+# trigger:    {time: "HH:MM"}  o  {device, property, [to | above | below], [for: segundos]}
+# conditions: {time_after, time_before} | {weekdays: [mon..sun]} | {device, property, is|above|below}
+# actions:    {device, set: {...}}  |  {delay: segundos}
+# enabled: false  desactiva una regla. Una nueva ejecución cancela la anterior en curso.
+
+- id: pasillo_encender
+  name: Luz del pasillo con movimiento (de noche)
+  trigger: {device: sensor_pasillo, property: occupancy, to: true}
+  conditions:
+    - {time_after: "20:00", time_before: "08:00"}
+  actions:
+    - {device: luz_pasillo, set: {state: "ON", brightness: 120}}
+
+- id: pasillo_apagar
+  name: Apagar pasillo tras 1 min sin movimiento
+  trigger: {device: sensor_pasillo, property: occupancy, to: false, for: 60}
+  actions:
+    - {device: luz_pasillo, set: {state: "OFF"}}
+
+- id: tele_noche
+  name: Cortar la tele a las 01:00 entre semana
+  trigger: {time: "01:00"}
+  conditions:
+    - {weekdays: [mon, tue, wed, thu, fri]}
+  actions:
+    - {device: enchufe_tele, set: {state: "OFF"}}
+
+- id: escena_peli
+  name: Escena película (ejecutar a mano)
+  enabled: false
+  trigger: {time: "00:00"}
+  actions:
+    - {device: luz_salon, set: {state: "ON", brightness: 40, color_temp: 454}}
+    - {device: luz_pasillo, set: {state: "OFF"}}
