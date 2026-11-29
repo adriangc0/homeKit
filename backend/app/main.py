@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from . import auth, db
 from .automations import Engine
 from .backup import Backups
+from .discovery import Discovery
 from .config import settings
 from .history import History, chartable
 from .modes import MODES, Modes
@@ -35,6 +36,7 @@ VERSION = "0.4.0"
 hub = Hub()
 engine = Engine(hub, settings.automations_path, settings.timezone, settings.latitude, settings.longitude)
 history = History(hub, settings.history_days)
+discovery = Discovery(hub, settings.discovery_prefix)
 modes = Modes(hub)
 notifier = Notifier(hub)
 engine.notifier = notifier

@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     presence_end: str = "23:30"    # hora a la que termina la simulación de presencia
     backup_dir: str = "/data/backups"   # copias diarias de la BD
     backup_keep: int = 7
+    discovery_prefix: str = "homeassistant"   # autodescubrimiento de dispositivos Wi-Fi
 
 
 settings = Settings()

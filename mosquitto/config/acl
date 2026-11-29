@@ -5,3 +5,12 @@ topic readwrite zigbee2mqtt/#
 user homekit
 topic readwrite zigbee2mqtt/#
 topic readwrite homekit/#
+topic read homeassistant/#
+# Dispositivos Wi-Fi (ESPHome/Tasmota/Shelly): añade aquí el prefijo de temas de cada uno, p. ej.:
+# topic readwrite enchufe-cocina/#
+# topic readwrite tasmota_A1B2/#
+
+# Y crea un usuario por dispositivo con acceso solo a lo suyo (ver README > Dispositivos Wi-Fi):
+# user enchufe-cocina
+# topic readwrite enchufe-cocina/#
+# topic write homeassistant/#

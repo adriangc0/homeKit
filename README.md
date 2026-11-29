@@ -144,8 +144,18 @@ Los avisos repetidos se agrupan (5 minutos para intrusión, 30 para desconexione
 - **Acceso desde fuera de casa solo por VPN** (WireGuard o Tailscale). No abras puertos en el router.
 - Cuando añadas dispositivos Wi-Fi, ponlos en una **VLAN o red de invitados sin internet**.
 
-### Dispositivos Wi-Fi (Shelly / ESPHome / Tasmota)
-Hablan MQTT de forma nativa. En `docker-compose.yml`, añade `edge` a las redes de `mosquitto` y descomenta el puerto `1883`. Después crea un usuario MQTT por dispositivo con su ACL. *(Pendiente: adaptador en el backend para su formato de topics.)*
+### Dispositivos Wi-Fi (ESPHome / Tasmota / Shelly)
+HomeKit los detecta solos mediante el **autodescubrimiento MQTT** (formato `homeassistant/…/config`), que estos firmwares ya publican. Admite interruptores, luces (en formato JSON de ESPHome y en el clásico de Tasmota, con brillo), sensores y sensores binarios (movimiento, puerta, fuga de agua, humo).
+1. En `docker-compose.yml`, añade `edge` a las redes de `mosquitto` y descomenta el puerto `1883`.
+2. Crea un usuario MQTT por dispositivo: `docker compose exec mosquitto mosquitto_passwd /mosquitto/config/passwd enchufe-cocina`.
+3. En `mosquitto/config/acl`, da a ese usuario acceso solo a su prefijo y añade el prefijo también al usuario `homekit` (hay ejemplos comentados en el archivo).
+4. Configura el dispositivo:
+   - **ESPHome:** bloque `mqtt:` con `discovery: true`.
+   - **Tasmota:** `SetOption19 1`.
+   - **Shelly Gen2:** activa MQTT y la publicación de descubrimiento.
+5. Los dispositivos Wi-Fi se mezclan con los Zigbee en el panel. Las órdenes que se les envían pasan la misma validación de propiedades y rangos.
+
+Ponlos en una **red Wi-Fi o VLAN sin internet**.
 
 ## Calidad y seguridad del código
 
@@ -155,7 +165,7 @@ python -m pytest                               # tests + cobertura (falla si la 
 python -m bandit -r app -c pyproject.toml      # análisis estático de seguridad
 python -m pip_audit -r requirements.txt        # vulnerabilidades conocidas en dependencias
 ```
-Estado actual: **83 tests**, **≈98 % de cobertura** (contando ramas), `bandit` sin incidencias y `pip-audit` sin vulnerabilidades conocidas.
+Estado actual: **89 tests**, **≈98 % de cobertura** (contando ramas), `bandit` sin incidencias y `pip-audit` sin vulnerabilidades conocidas.
 
 ## Desarrollo
 
@@ -170,7 +180,8 @@ python ../scripts/dev.py     # http://localhost:8000 — la primera vez imprime 
 ```
 
 ## Próximos pasos
-- [ ] Adaptadores para Shelly/ESPHome y Matter
+- [x] Dispositivos Wi-Fi (ESPHome/Tasmota/Shelly) por autodescubrimiento MQTT
+- [ ] Matter
 - [ ] TLS en MQTT (8883) para dispositivos Wi-Fi
 - [x] Editor de automatizaciones y escenas en el panel
 - [x] Modos de casa, simulación de presencia, amanecer/atardecer, energía, sesiones, PWA

@@ -67,6 +67,9 @@ class Hub:
         self.mode = "casa"                     # modo de casa actual (lo gestiona modes.Modes)
         self.meta: dict[str, dict] = {}        # ieee -> {room, label} (lo carga main desde la BD)
         self.listeners: list[Listener] = []
+        self.adapters: dict[str, Any] = {}          # adaptadores extra (p. ej. "mqtt": descubrimiento Wi-Fi)
+        self.routes: list[Callable] = []            # manejadores de temas que no son de Zigbee2MQTT
+        self.subscriptions: set[str] = set()        # temas extra a los que suscribirse (se renuevan al reconectar)
         self._client: aiomqtt.Client | None = None
 
     @property
@@ -74,7 +77,7 @@ class Hub:
         return self._client is not None
 
     def device_view(self, name: str) -> dict:
-        d = self.devices[name]
+        d = {k: v for k, v in self.devices[name].items() if not k.startswith("_")}
         meta = self.meta.get(d.get("ieee") or "", {})
         return {**d, "room": meta.get("room"), "label": meta.get("label"),
                 "state": self.states.get(name, {}), "available": self.available.get(name)}
@@ -95,7 +98,8 @@ class Hub:
                 async with aiomqtt.Client(settings.mqtt_host, settings.mqtt_port, username=settings.mqtt_user or None,
                                           password=settings.mqtt_password or None, identifier="homekit-backend") as c:
                     self._client = c
-                    await c.subscribe(f"{self.base}/#")
+                    for t in {f"{self.base}/#", *self.subscriptions}:
+                        await c.subscribe(t)
                     log.info("Conectado a MQTT")
                     async for m in c.messages:
                         try:
@@ -109,6 +113,9 @@ class Hub:
 
     async def handle(self, topic: str, payload: Any) -> None:
         if not topic.startswith(self.base + "/"):
+            for route in self.routes:
+                if await route(topic, payload):
+                    return
             return
         rest = topic[len(self.base) + 1:]
         try:
@@ -118,7 +125,8 @@ class Hub:
         value = data.get("state") if isinstance(data, dict) else data
 
         if rest == "bridge/devices":
-            self.devices = {}
+            # conserva los dispositivos de otros adaptadores (Wi-Fi); reconstruye solo los de Zigbee
+            self.devices = {n: d for n, d in self.devices.items() if d.get("adapter")}
             for d in data or []:
                 if d.get("type") == "Coordinator":
                     continue
@@ -143,9 +151,23 @@ class Hub:
             self.available[name] = value == "online"
             await self.emit({"type": "availability", "device": name, "available": self.available[name]})
         elif isinstance(data, dict):
-            old = self.states.get(rest, {})
-            self.states[rest] = new = {**old, **data}
-            await self.emit({"type": "state", "device": rest, "old": old, "data": data, "state": new})
+            await self.update_state(rest, data)
+
+    async def update_state(self, name: str, data: dict) -> None:
+        old = self.states.get(name, {})
+        self.states[name] = new = {**old, **data}
+        await self.emit({"type": "state", "device": name, "old": old, "data": data, "state": new})
+
+    async def subscribe(self, topic: str) -> None:
+        if topic not in self.subscriptions:
+            self.subscriptions.add(topic)
+            if self._client:
+                await self._client.subscribe(topic)
+
+    async def publish_raw(self, topic: str, payload: str) -> None:
+        if not self._client:
+            raise RuntimeError("MQTT no conectado")
+        await self._client.publish(topic, payload)
 
     async def publish(self, topic: str, payload: Any) -> None:
         if not self._client:
@@ -157,5 +179,10 @@ class Hub:
         if not dev:
             raise ValueError(f"Dispositivo desconocido: {name}")
         clean = validate_command(dev["features"], payload)
-        await self.publish(f"{self.base}/{name}/set", clean)
+        if dev.get("adapter"):
+            if not self._client:
+                raise RuntimeError("MQTT no conectado")
+            await self.adapters[dev["adapter"]].command(name, clean)
+        else:
+            await self.publish(f"{self.base}/{name}/set", clean)
         return clean
