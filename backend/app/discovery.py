@@ -125,6 +125,10 @@ class Discovery:
             return
         if not isinstance(cfg.get("state_topic") or cfg.get("command_topic"), str):
             return
+        bad = self._forbidden(cfg)
+        if bad:  # un dispositivo no puede apuntar a temas internos (Zigbee2MQTT, descubrimiento, HomeKit)
+            log.warning("Descubrimiento: %s rechazado, usa un tema reservado: %s", topic, bad)
+            return
         devinfo = cfg.get("device") if isinstance(cfg.get("device"), dict) else {}
         ids = devinfo.get("identifiers")
         ident = (ids[0] if isinstance(ids, list) and ids else ids) or cfg.get("unique_id") or parts[-2]
@@ -150,6 +154,13 @@ class Discovery:
                 names.append(name)
             await self.hub.subscribe(cfg["availability_topic"])
         await self.hub.emit({"type": "devices"})
+
+    def _forbidden(self, cfg: dict) -> str | None:
+        reserved = (f"{self.hub.base}/", f"{self.prefix}/", "homekit/", "$")
+        for k, v in cfg.items():
+            if k.endswith("_topic") and (not isinstance(v, str) or v.startswith(reserved) or any(c in v for c in "#+")):
+                return f"{k}={v!r}"
+        return None
 
     def _of(self, name: str) -> list[dict]:
         return [e for e in self.entities.values() if e["device"] == name]

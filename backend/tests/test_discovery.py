@@ -177,3 +177,18 @@ def test_offline_command_and_subscribe_without_client():
         run(hub.publish_raw("t", "x"))
     run(hub.subscribe("nuevo/tema"))   # sin conexión: se guarda para la próxima reconexión
     assert "nuevo/tema" in hub.subscriptions
+
+
+@pytest.mark.parametrize("topic_cfg", [
+    {"stat_t": "x/state", "cmd_t": "zigbee2mqtt/bridge/request/permit_join"},
+    {"stat_t": "homeassistant/otro/config"},
+    {"stat_t": "homekit/x"},
+    {"stat_t": "x/#"},
+    {"stat_t": "x/+/y"},
+    {"stat_t": "$SYS/broker/uptime"},
+    {"stat_t": "ok", "avty_t": 5},
+])
+def test_rejects_reserved_or_wildcard_topics(topic_cfg):
+    hub, disc, _ = setup()
+    run(cfg(hub, "homeassistant/switch/evil/x/config", {"name": "Malo", "uniq_id": "evil", **topic_cfg}))
+    assert not hub.devices and not disc.entities

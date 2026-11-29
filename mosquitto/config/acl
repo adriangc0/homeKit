@@ -13,4 +13,4 @@ topic read homeassistant/#
 # Y crea un usuario por dispositivo con acceso solo a lo suyo (ver README > Dispositivos Wi-Fi):
 # user enchufe-cocina
 # topic readwrite enchufe-cocina/#
-# topic write homeassistant/#
+# topic write homeassistant/+/enchufe-cocina/#   # solo su propia configuración de descubrimiento
