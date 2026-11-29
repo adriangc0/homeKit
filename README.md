@@ -103,6 +103,12 @@ Hablan MQTT de forma nativa. En `docker-compose.yml`, añade `edge` a las redes 
 cd backend && pip install -r requirements.txt pytest && python -m pytest -q
 ```
 
+**Probar en tu PC sin Docker** (broker MQTT `amqtt` + backend + simulador en un único proceso; solo `127.0.0.1`, sin HTTPS):
+```bash
+cd backend && pip install -r requirements.txt amqtt
+python ../scripts/dev.py     # http://localhost:8000 — la primera vez imprime la contraseña de admin
+```
+
 ## Próximos pasos
 - [ ] Adaptadores para Shelly/ESPHome y Matter
 - [ ] TLS en MQTT (8883) para dispositivos Wi-Fi

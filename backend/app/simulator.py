@@ -66,8 +66,8 @@ async def sensors(c: aiomqtt.Client) -> None:
 
 
 async def main() -> None:
-    async with aiomqtt.Client(settings.mqtt_host, settings.mqtt_port, username=settings.mqtt_user,
-                              password=settings.mqtt_password, identifier="homekit-simulator") as c:
+    async with aiomqtt.Client(settings.mqtt_host, settings.mqtt_port, username=settings.mqtt_user or None,
+                              password=settings.mqtt_password or None, identifier="homekit-simulator") as c:
         await c.publish(f"{B}/bridge/state", json.dumps({"state": "online"}), retain=True)
         await c.publish(f"{B}/bridge/devices", json.dumps(DEVICES), retain=True)
         for n in STATE:

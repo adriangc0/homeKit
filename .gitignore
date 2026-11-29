@@ -5,3 +5,4 @@ __pycache__/
 .pytest_cache/
 *.db
 .venv/
+backend/dev-data/

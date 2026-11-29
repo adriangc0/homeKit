@@ -83,8 +83,8 @@ class Hub:
     async def run(self) -> None:
         while True:
             try:
-                async with aiomqtt.Client(settings.mqtt_host, settings.mqtt_port, username=settings.mqtt_user,
-                                          password=settings.mqtt_password, identifier="homekit-backend") as c:
+                async with aiomqtt.Client(settings.mqtt_host, settings.mqtt_port, username=settings.mqtt_user or None,
+                                          password=settings.mqtt_password or None, identifier="homekit-backend") as c:
                     self._client = c
                     await c.subscribe(f"{self.base}/#")
                     log.info("Conectado a MQTT")
