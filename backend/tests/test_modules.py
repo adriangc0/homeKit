@@ -346,6 +346,28 @@ def test_simulator_apply_set():
     assert simulator.STATE["enchufe_tele"]["power"] == 0.0
 
 
+def test_simulator_wifi_device(monkeypatch):
+    monkeypatch.setenv("SIM_WIFI", "1")
+    fake = FakeClient([FakeMsg(simulator.ESP_CMD, b"OFF"), FakeMsg(simulator.ESP_CMD, b"???")])
+    monkeypatch.setattr(simulator.aiomqtt, "Client", fake)
+    asyncio.run(simulator.main())
+    topics = [p[0] for p in fake.published]
+    assert "homeassistant/switch/sim-esp-cocina/rele/config" in topics and simulator.ESP_CMD in fake.subscribed
+    assert simulator.WIFI == {"rele": "OFF", "power": 0.0}
+    simulator.WIFI["rele"] = "ON"
+    calls = {"n": 0}
+
+    async def fake_sleep(s):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(simulator.asyncio, "sleep", fake_sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(simulator.sensors(fake))
+    assert 900 <= simulator.WIFI["power"] <= 1500
+
+
 def test_simulator_main_and_sensors(monkeypatch):
     fake = FakeClient([FakeMsg("zigbee2mqtt/luz_pasillo/set", b'{"state":"ON"}'),
                        FakeMsg("zigbee2mqtt/bridge/request/permit_join", b'{"time":10}'),

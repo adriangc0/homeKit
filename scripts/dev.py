@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "backend" / "dev-data"
 DATA.mkdir(exist_ok=True)
 os.environ.update(
-    MQTT_HOST="127.0.0.1", MQTT_USER="", MQTT_PASSWORD="", COOKIE_SECURE="false",
+    MQTT_HOST="127.0.0.1", SIM_WIFI="1", MQTT_USER="", MQTT_PASSWORD="", COOKIE_SECURE="false",
     DB_PATH=str(DATA / "homekit.db"), BACKUP_DIR=str(DATA / "backups"), AUTOMATIONS_PATH=str(ROOT / "config" / "automations.yaml"),
 )
 sys.path.insert(0, str(ROOT / "backend"))

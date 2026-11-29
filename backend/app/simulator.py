@@ -1,6 +1,7 @@
 """Simula Zigbee2MQTT con dispositivos falsos para probar el sistema sin hardware."""
 import asyncio
 import json
+import os
 import random
 
 import aiomqtt
@@ -51,6 +52,29 @@ STATE = {
 }
 
 
+# Enchufe Wi-Fi simulado (ESPHome) que se anuncia por autodescubrimiento MQTT. Solo con SIM_WIFI=1.
+ESP_DEV = {"name": "Enchufe cocina", "identifiers": ["sim-esp-cocina"], "manufacturer": "Espressif", "model": "ESPHome (simulado)"}
+ESP_CMD = "esp-cocina/switch/rele/command"
+WIFI_CONFIGS = {
+    "homeassistant/switch/sim-esp-cocina/rele/config": {
+        "name": "Relé", "stat_t": "esp-cocina/switch/rele/state", "cmd_t": ESP_CMD, "avty_t": "esp-cocina/status",
+        "uniq_id": "sim-esp-cocina-rele", "dev": ESP_DEV},
+    "homeassistant/sensor/sim-esp-cocina/potencia/config": {
+        "name": "Potencia", "stat_t": "esp-cocina/sensor/potencia/state", "unit_of_meas": "W", "dev_cla": "power",
+        "uniq_id": "sim-esp-cocina-potencia", "dev": ESP_DEV},
+}
+WIFI = {"rele": "ON", "power": 1200.0}
+
+
+def wifi_enabled() -> bool:
+    return os.environ.get("SIM_WIFI") == "1"
+
+
+async def wifi_pub(c: aiomqtt.Client) -> None:
+    await c.publish("esp-cocina/switch/rele/state", WIFI["rele"], retain=True)
+    await c.publish("esp-cocina/sensor/potencia/state", str(WIFI["power"]), retain=True)
+
+
 def apply_set(name: str, data) -> bool:
     """Aplica un comando /set al estado simulado. Devuelve True si el dispositivo existe."""
     if name not in STATE or not isinstance(data, dict):
@@ -77,6 +101,9 @@ async def sensors(c: aiomqtt.Client) -> None:
         if random.random() < 0.2:  # nosec B311
             s["occupancy"] = not s["occupancy"]
         await pub(c, "sensor_pasillo")
+        if wifi_enabled() and WIFI["rele"] == "ON":
+            WIFI["power"] = round(random.uniform(900, 1500), 1)  # nosec B311
+            await wifi_pub(c)
         tv = STATE["enchufe_tele"]
         if tv["state"] == "ON":
             tv["power"] = round(random.uniform(70, 110), 1)  # nosec B311
@@ -91,12 +118,24 @@ async def main() -> None:
         for n in STATE:
             await c.publish(f"{B}/{n}/availability", json.dumps({"state": "online"}), retain=True)
             await pub(c, n)
+        if wifi_enabled():
+            for topic, cfg in WIFI_CONFIGS.items():
+                await c.publish(topic, json.dumps(cfg), retain=True)
+            await c.publish("esp-cocina/status", "online", retain=True)
+            await wifi_pub(c)
+            await c.subscribe(ESP_CMD)
         await c.subscribe(f"{B}/+/set")
         await c.subscribe(f"{B}/bridge/request/#")
         _task = asyncio.create_task(sensors(c))
         print("Simulador listo:", ", ".join(STATE), flush=True)
         async for m in c.messages:
             topic = str(m.topic)
+            if topic == ESP_CMD:
+                cmd = m.payload.decode() if isinstance(m.payload, (bytes, bytearray)) else str(m.payload)
+                if cmd in ("ON", "OFF"):
+                    WIFI["rele"], WIFI["power"] = cmd, 1200.0 if cmd == "ON" else 0.0
+                    await wifi_pub(c)
+                continue
             try:
                 data = json.loads(m.payload)
             except (ValueError, TypeError):
