@@ -25,6 +25,10 @@ if sys.platform == "win32":  # paho-mqtt necesita el bucle "selector" en Windows
 PORT = int(os.environ.get("PORT", "8000"))
 # SIM=0 desactiva los dispositivos simulados (p. ej. al conectar con un Home Assistant real: HA_URL, HA_TOKEN, READ_ONLY=1)
 SIM = os.environ.get("SIM", "1") == "1"
+# El token de Home Assistant puede ir en backend/dev-data/ha_token.txt (ignorado por git) en vez de en el entorno
+_token_file = DATA / "ha_token.txt"
+if not os.environ.get("HA_TOKEN") and _token_file.exists():
+    os.environ["HA_TOKEN"] = _token_file.read_text(encoding="utf-8").strip()
 if SIM:
     os.environ.setdefault("SIM_WIFI", "1")
 
