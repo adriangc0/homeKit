@@ -162,8 +162,7 @@ class Engine:
         path = Path(self.path)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(HEADER + yaml.safe_dump(rules, allow_unicode=True, sort_keys=False, default_flow_style=None),
-                       encoding="utf-8", newline="
-")  # LF también en Windows
+                       encoding="utf-8", newline="\n")  # LF también en Windows
         if path.exists():
             shutil.copyfile(path, path.with_suffix(".yaml.bak"))
         os.replace(tmp, path)
