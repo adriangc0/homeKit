@@ -47,3 +47,15 @@
     set: {state: 'OFF'}
   - device: enchufe_tele
     set: {state: 'OFF'}
+- id: tele_olvidada
+  name: Avisar si la tele sigue encendida de madrugada
+  trigger: {time: '02:00'}
+  conditions:
+  - {device: enchufe_tele, property: power, above: 20}
+  actions:
+  - {notify: 'La tele sigue consumiendo a las 2:00. ¿Se ha quedado encendida?', level: warning}
+- id: cocina_consumo_alto
+  name: Avisar si la cocina consume mucho durante 10 minutos
+  trigger: {device: enchufe_cocina, property: power, above: 2000, for: 600}
+  actions:
+  - {notify: 'La cocina lleva 10 minutos por encima de 2000 W. ¿Horno o placa olvidados?', level: alert}

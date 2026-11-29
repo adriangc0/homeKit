@@ -48,7 +48,7 @@ Las soluciones domóticas comerciales (Alexa, Google Home, Tuya/Smart Life, apps
 
 - No es un producto comercial ni pretende sustituir a Home Assistant: es un proyecto personal, hecho a medida.
 - No tiene asistente de voz ni control desde fuera de casa por defecto. Para acceder desde fuera, la idea es usar una VPN propia, nunca abrir la casa a internet.
-- No es compatible (todavía) con aparatos que solo funcionan con la nube de su fabricante.
+- No es compatible con aparatos que solo funcionan con la nube de su fabricante. Los Wi-Fi sirven si llevan firmware abierto (ESPHome, Tasmota) o MQTT local (Shelly).
 
 ## ¿Cómo funciona, a grandes rasgos?
 
@@ -81,4 +81,4 @@ Para probarlo sin comprar nada, el proyecto incluye un **simulador** con aparato
 
 ## Estado del proyecto
 
-🟢 **Versión 0.4 funcional**: control, escenas, automatizaciones con editor visual, modos de casa, simulación de presencia, energía, histórico, 2FA y sesiones. Probada con el simulador; falta probarla con hardware real. Los próximos pasos están en la sección *Próximos pasos* del [README](README.md).
+🟢 **Versión 0.5 funcional**: control de dispositivos Zigbee y Wi-Fi (ESPHome, Tasmota, Shelly), escenas, rutinas con editor visual, modos de casa, simulación de presencia, avisos al móvil, energía, histórico, copias de seguridad, 2FA y sesiones. Probada con el simulador y con integración continua en GitHub; falta probarla con hardware real. Los próximos pasos están en la sección *Próximos pasos* del [README](README.md).
