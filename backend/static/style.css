@@ -231,3 +231,21 @@ details summary { cursor: pointer; color: var(--muted); margin-top: .75rem; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 button.danger-text { color: var(--bad); }
+.bell { position: relative; width: 2.4rem; height: 2.4rem; padding: 0; display: inline-grid; place-items: center; background: transparent;
+        color: var(--sky-ink); border: 1px solid color-mix(in srgb, var(--sky-ink) 25%, transparent); }
+.bell svg { width: 1.2rem; height: 1.2rem; }
+.bell .count { position: absolute; top: -.35rem; right: -.35rem; min-width: 1.2rem; height: 1.2rem; padding: 0 .3rem; border-radius: 999px;
+               background: var(--bad); color: #fff; font-size: .7rem; font-weight: 700; display: grid; place-items: center; }
+.inbox { max-height: 60vh; overflow: auto; }
+.inbox li { justify-content: flex-start; align-items: flex-start; }
+.inbox li::before { content: ""; flex: none; width: .6rem; height: .6rem; border-radius: 50%; margin-top: .45rem; background: var(--muted); }
+.inbox li.warning::before { background: var(--lamp); }
+.inbox li.alert::before { background: var(--bad); }
+.inbox li.unread strong { color: var(--action); }
+.inbox time { margin-left: auto; color: var(--muted); font-size: .8125rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+fieldset.events { border: 0; padding: 0; margin: 0 0 .75rem; display: flex; flex-direction: column; gap: .4rem; }
+fieldset.events legend { font-weight: 650; margin-bottom: .4rem; }
+#notify-events { display: flex; flex-wrap: wrap; gap: .4rem; }
+.small-print { font-size: .875rem; }
+.ed-row .grow { flex: 1 1 16rem; }
+.panel > button, .panel > .inline { align-self: flex-start; }

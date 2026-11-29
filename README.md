@@ -12,6 +12,7 @@ Sistema domótico propio que funciona **sin nube**: tus bombillas, enchufes y se
 | **Modos de casa** | En casa · Fuera · Noche · Vacaciones. Las automatizaciones pueden reaccionar a ellos |
 | **Simulación de presencia** | En modo *Vacaciones* enciende y apaga luces al azar desde el atardecer, para que la casa parezca habitada |
 | **Histórico y energía** | Gráficas de cualquier sensor (1 h a 30 días), kWh consumidos por enchufe y coste estimado |
+| **Avisos** | Campana en el panel y envío al móvil con **ntfy**. Avisa de **intrusión** (movimiento o apertura en modo Fuera/Vacaciones), fuga de agua o humo, desconexiones, batería baja, **inicio de sesión desde una IP nueva** y mensajes de rutinas |
 | **Cuentas** | Usuarios con roles, 2FA (TOTP), cambio de contraseña, **sesiones abiertas** con cierre remoto, registro de actividad |
 | **App móvil** | Se puede instalar en el móvil (PWA) y se adapta al modo oscuro |
 
@@ -117,6 +118,24 @@ docker compose pull && docker compose up -d --build                # actualizar
 
 **Confiar en el certificado local**: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .` e instálalo en tus dispositivos.
 
+## Notificaciones al móvil
+
+Los avisos siempre aparecen en la **campana del panel**. Para recibirlos también en el móvil se usa la app **ntfy** (Android/iOS, código abierto). Se configura en **Admin, Notificaciones al móvil**, donde también eliges qué avisar.
+
+**Opción A: ntfy propio (recomendada, nada sale de casa)**
+```bash
+docker compose --profile ntfy up -d
+docker compose exec ntfy ntfy user add --role=admin homekit       # te pide una contraseña
+docker compose exec ntfy ntfy token add homekit                    # copia el token tk_...
+```
+En el panel: servidor `http://ntfy` (es la red interna de Docker), tema `casa` y el token. En la app del móvil: añade el servidor `http://<IP-del-servidor>:2586`, inicia sesión con el usuario `homekit` y suscríbete al tema `casa`. Funciona en tu Wi-Fi; fuera de casa, con una VPN (WireGuard o Tailscale).
+
+**Opción B: ntfy.sh (llega en cualquier sitio, pero el texto pasa por su servidor)**
+Usa un tema largo y difícil de adivinar. El backend no tiene internet por defecto, así que hay que dársela a propósito:
+`docker compose -f docker-compose.yml -f docker-compose.egress.yml up -d`
+
+Los avisos repetidos se agrupan (5 minutos para intrusión, 30 para desconexiones y un día para batería baja). Las rutinas pueden enviar avisos propios con la acción **Enviar aviso**.
+
 ## Recomendaciones de red (fuera del código)
 
 - **Acceso desde fuera de casa solo por VPN** (WireGuard o Tailscale). No abras puertos en el router.
@@ -133,7 +152,7 @@ python -m pytest                               # tests + cobertura (falla si la 
 python -m bandit -r app -c pyproject.toml      # análisis estático de seguridad
 python -m pip_audit -r requirements.txt        # vulnerabilidades conocidas en dependencias
 ```
-Estado actual: **61 tests**, **≈98 % de cobertura** (contando ramas), `bandit` sin incidencias y `pip-audit` sin vulnerabilidades conocidas.
+Estado actual: **67 tests**, **≈98 % de cobertura** (contando ramas), `bandit` sin incidencias y `pip-audit` sin vulnerabilidades conocidas.
 
 ## Desarrollo
 
@@ -154,5 +173,5 @@ python ../scripts/dev.py     # http://localhost:8000 — la primera vez imprime 
 - [x] Modos de casa, simulación de presencia, amanecer/atardecer, energía, sesiones, PWA
 - [x] Histórico de sensores y consumo eléctrico (gráficas)
 - [x] 2FA (TOTP)
-- [ ] Notificaciones (ntfy autoalojado)
+- [x] Notificaciones (bandeja + ntfy propio u ntfy.sh)
 - [ ] Copias de seguridad automáticas

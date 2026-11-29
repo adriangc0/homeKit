@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,6 +21,7 @@ from .config import settings
 from .history import History, chartable
 from .modes import MODES, Modes
 from .mqtt import Hub
+from .notify import Notifier
 from .presence import PresenceSimulator
 from .sun import sun_times
 
@@ -33,6 +35,8 @@ hub = Hub()
 engine = Engine(hub, settings.automations_path, settings.timezone, settings.latitude, settings.longitude)
 history = History(hub, settings.history_days)
 modes = Modes(hub)
+notifier = Notifier(hub)
+engine.notifier = notifier
 presence = PresenceSimulator(hub, engine.tz, settings.latitude, settings.longitude, settings.presence_end)
 clients: dict[WebSocket, str] = {}  # websocket -> token de sesión (para revalidar)
 
@@ -82,7 +86,7 @@ async def lifespan(_app: FastAPI):
     if hub.mode == "vacaciones":
         presence.start()
     tasks = [asyncio.create_task(c) for c in
-             (hub.run(), engine.clock(), history.janitor(), revalidate_sockets())]
+             (hub.run(), engine.clock(), history.janitor(), notifier.janitor(), revalidate_sockets())]
     yield
     for t in tasks:
         t.cancel()
@@ -143,12 +147,20 @@ class LoginIn(BaseModel):
 
 
 @app.post("/api/auth/login")
-def login(body: LoginIn, request: Request, response: Response):
+async def login(body: LoginIn, request: Request, response: Response):
     ip = request.client.host if request.client else "?"
-    token, user = auth.login(body.username, body.password, ip, body.code, request.headers.get("user-agent", ""))
+    ua = request.headers.get("user-agent", "")
+    known = db.q("SELECT 1 FROM audit a JOIN users u ON u.username=a.username WHERE a.action='login' "
+                 "AND a.username=? AND a.detail=? LIMIT 1", (body.username, ip))
+    token, user = await run_in_threadpool(auth.login, body.username, body.password, ip, body.code, ua)
     response.set_cookie(auth.COOKIE, token, max_age=settings.session_hours * 3600, httponly=True,
                         secure=settings.cookie_secure, samesite="strict", path="/")
+    first = not db.q("SELECT 1 FROM audit WHERE action='login' AND username=? LIMIT 1", (user["username"],))
     db.audit(user["username"], "login", ip)
+    if not known and not first:  # el primer login de la cuenta no avisa
+        await notifier.send("login", f"Nuevo inicio de sesión de {user['username']}",
+                            f"Desde la IP {ip}. Si no has sido tú, cierra esa sesión en Cuenta y cambia la contraseña.",
+                            "warning", key=f"login:{user['username']}:{ip}")
     return user
 
 
@@ -368,6 +380,44 @@ async def run_automation(rid: str, user: User):
         raise HTTPException(404, "No existe")
     db.audit(user["username"], "automation_run", rid)
     return {"ok": True}
+
+
+# ---------- Avisos ----------
+class NotifySettingsIn(BaseModel):
+    events: dict[str, bool] | None = None
+    url: str | None = Field(default=None, max_length=300)
+    topic: str | None = Field(default=None, max_length=64)
+    token: str | None = Field(default=None, max_length=200)
+
+
+@app.get("/api/notifications")
+def notifications(_: User, limit: int = Query(50, ge=1, le=200)):
+    return notifier.inbox(limit)
+
+
+@app.post("/api/notifications/read-all")
+def notifications_read(_: User):
+    notifier.mark_all_read()
+    return {"ok": True}
+
+
+@app.get("/api/notify/settings")
+def notify_settings(_: Admin):
+    return notifier.public_settings()
+
+
+@app.put("/api/notify/settings")
+def save_notify_settings(body: NotifySettingsIn, user: Admin):
+    bad_request(notifier.save_settings, body.events, body.url, body.topic, body.token)
+    db.audit(user["username"], "notify_settings")
+    return notifier.public_settings()
+
+
+@app.post("/api/notify/test")
+async def notify_test(user: Admin):
+    r = await notifier.send("automation", "Aviso de prueba", f"Enviado por {user['username']} desde el panel de HomeKit.",
+                            "info", force=True)
+    return {"ntfy": r["ntfy"]}
 
 
 # ---------- Usuarios y auditoría (admin) ----------

@@ -1,0 +1,6 @@
+# OPCIONAL: da salida a internet al backend, solo para enviar avisos a ntfy.sh (u otro servidor externo).
+# Por defecto el backend NO tiene internet. Úsalo solo si lo necesitas:
+#   docker compose -f docker-compose.yml -f docker-compose.egress.yml up -d
+services:
+  backend:
+    networks: [iot, edge]

@@ -53,7 +53,7 @@ function showTab(tab) {
   $$('[data-panel]').forEach(p => (p.hidden = p.dataset.panel !== tab));
   if (tab === 'energy') loadEnergy();
   if (tab === 'account') loadSessions();
-  if (tab === 'admin') { loadUsers(); loadAudit(); }
+  if (tab === 'admin') { loadUsers(); loadAudit(); loadNotifySettings(); }
 }
 $$('nav.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
@@ -70,7 +70,8 @@ async function showApp() {
   [info, summary] = await Promise.all([api('/info'), api('/automations')]);
   devices = new Map((await api('/devices')).map(d => [d.name, d]));
   if (isAdmin()) rules = await api('/automations/rules');
-  renderInfo(); renderDevices(); renderAutomations(); renderAccount();
+  renderInfo(); renderDevices(); renderAutomations(); renderAccount(); renderPush(); loadInbox();
+  if (!$('#bell svg')) $('#bell').prepend(icon('bell'));
   showTab('home');
   connectWs();
 }
@@ -151,6 +152,7 @@ const ICONS = {
   chart: 'M4 19h16M6 15l4-5 3 3 5-7',
   edit: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4',
   sensor: 'M12 4a2 2 0 0 0-2 2v8.3a4 4 0 1 0 4 0V6a2 2 0 0 0-2-2z',
+  bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
 };
 const icon = name => s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2,
   'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
@@ -483,11 +485,15 @@ function conditionRow(conds, i) {
 }
 
 function actionRow(acts, i) {
-  const a = acts[i], type = 'delay' in a ? 'delay' : 'device';
-  const row = [sel([['device', 'Controlar dispositivo'], ['delay', 'Esperar']], type,
-    v => { acts[i] = v === 'delay' ? { delay: 5 } : { device: null, set: {} }; }, true)];
+  const a = acts[i], type = 'delay' in a ? 'delay' : 'notify' in a ? 'notify' : 'device';
+  const row = [sel([['device', 'Controlar dispositivo'], ['delay', 'Esperar'], ['notify', 'Enviar aviso']], type,
+    v => { acts[i] = { delay: { delay: 5 }, notify: { notify: '', level: 'info' }, device: { device: null, set: {} } }[v]; }, true)];
   if (type === 'delay') row.push(h('input', { type: 'number', min: 0, step: 'any', class: 'num', value: a.delay,
     oninput: e => (a.delay = Number(e.target.value)) }), 'segundos');
+  else if (type === 'notify') row.push(
+    h('input', { value: a.notify, placeholder: 'Texto del aviso', maxLength: 300, required: true, class: 'grow', 'aria-label': 'Texto del aviso',
+      oninput: e => (a.notify = e.target.value) }),
+    sel([['info', 'Normal'], ['warning', 'Importante'], ['alert', 'Urgente']], a.level || 'info', v => (a.level = v)));
   else {
     const devs = [...devices.values()].filter(d => d.features.some(writable));
     row.push(sel(devs.map(d => [d.name, devTitle(d)]), a.device, v => { a.device = v; a.set = {}; }, true));
@@ -568,6 +574,64 @@ const loadEnergy = guard(async () => {
       rows.map(r => h('tr', {}, h('td', {}, r.label || r.device), h('td', {}, fmt(r.power, 'W')), h('td', {}, `${n2(r.today)} kWh`),
         h('td', {}, `${n2(r.week)} kWh`), h('td', {}, `${n2(r.month)} kWh`), h('td', {}, `${n2(r.cost_month)} €`)))));
 });
+
+// ---------- Avisos ----------
+let unread = 0;
+function setBadge(n) { unread = n; $('#bell-count').hidden = !n; $('#bell-count').textContent = n > 99 ? '99+' : n; }
+const inboxItem = n => h('li', { class: `${n.level}${n.read ? '' : ' unread'}` },
+  h('span', {}, h('strong', {}, n.title), h('span', { class: 'sub' }, n.body)), h('time', {}, when(n.ts)));
+const loadInbox = guard(async () => {
+  const r = await api('/notifications?limit=50');
+  setBadge(r.unread);
+  $('#inbox').replaceChildren(...(r.items.length ? r.items.map(inboxItem) : [h('li', { class: 'muted' }, 'No hay avisos.')]));
+});
+$('#bell').addEventListener('click', () => { loadInbox(); $('#inbox-dialog').showModal(); });
+$('#inbox-close').addEventListener('click', () => $('#inbox-dialog').close());
+$('#inbox-read').addEventListener('click', guard(async () => { await api('/notifications/read-all', { method: 'POST' }); loadInbox(); }));
+
+function onNotification(m) {
+  setBadge(unread + 1);
+  if ($('#inbox-dialog').open) loadInbox();
+  toast(m.title, m.level === 'alert');
+  if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+    const opts = { body: m.body, icon: '/icon.svg', tag: `homekit-${m.id}` };
+    navigator.serviceWorker?.getRegistration().then(r => (r ? r.showNotification(m.title, opts) : new Notification(m.title, opts)))
+      .catch(() => {});
+  }
+}
+
+function renderPush() {
+  const st = $('#push-status'), btn = $('#push-enable');
+  btn.hidden = true;
+  if (!('Notification' in window)) st.textContent = 'Este navegador no admite avisos.';
+  else if (!window.isSecureContext) st.textContent = 'Los avisos del navegador necesitan HTTPS. Para el móvil, usa la app ntfy (lo configura un administrador).';
+  else if (Notification.permission === 'granted') st.textContent = 'Activados: verás los avisos aunque el panel esté en segundo plano.';
+  else if (Notification.permission === 'denied') st.textContent = 'Bloqueados en este navegador. Permítelos desde los ajustes del sitio.';
+  else { st.textContent = 'Recibe un aviso del sistema cuando ocurra algo, aunque el panel esté en segundo plano.'; btn.hidden = false; }
+}
+$('#push-enable').addEventListener('click', async () => { await Notification.requestPermission(); renderPush(); });
+
+const loadNotifySettings = guard(async () => {
+  const cfg = await api('/notify/settings'), f = $('#notify-form');
+  $('#notify-events').replaceChildren(...cfg.events.map(e => h('label', { class: 'chip-check' },
+    h('input', { type: 'checkbox', name: `ev_${e.id}`, checked: e.enabled }), e.label)));
+  f.url.value = cfg.ntfy.url; f.topic.value = cfg.ntfy.topic; f.token.value = '';
+  f.token.placeholder = cfg.ntfy.token_set ? 'Guardado (déjalo vacío para conservarlo)' : 'Sin token';
+});
+$('#notify-form').addEventListener('submit', guard(async e => {
+  e.preventDefault();
+  const f = e.target, events = {};
+  $$('#notify-events input').forEach(i => (events[i.name.slice(3)] = i.checked));
+  const body = { events, url: f.url.value, topic: f.topic.value };
+  if (f.token.value) body.token = f.token.value;
+  await api('/notify/settings', { method: 'PUT', body });
+  toast('Ajustes de avisos guardados'); loadNotifySettings();
+}));
+$('#notify-test').addEventListener('click', guard(async () => {
+  const r = await api('/notify/test', { method: 'POST' });
+  toast(r.ntfy === 'ok' ? 'Aviso de prueba enviado al móvil' : r.ntfy === 'sin configurar' ? 'Aviso creado en el panel (ntfy sin configurar)'
+    : `El aviso está en el panel, pero ntfy falló: ${r.ntfy}`, r.ntfy.startsWith('error'));
+}));
 
 // ---------- Mi cuenta ----------
 function renderAccount() {
@@ -658,6 +722,8 @@ function connectWs() {
     } else if (m.type === 'bridge') {
       $('#bridge').textContent = m.online ? 'Zigbee conectado' : 'Zigbee desconectado';
       $('#bridge').className = 'chip ' + (m.online ? 'ok' : 'bad');
+    } else if (m.type === 'notification') {
+      onNotification(m);
     } else if (m.type === 'mode') {
       info.mode = m.mode; api('/info').then(i => { info = i; renderInfo(); }).catch(() => {});
     } else if (m.type === 'bridge_event' && m.data && m.data.type === 'device_joined') {

@@ -36,6 +36,7 @@
       <span id="bridge" class="chip">Zigbee</span>
       <span id="presence" class="chip lamp" hidden>Simulando presencia</span>
       <span class="spacer"></span>
+      <button id="bell" class="bell" aria-label="Avisos"><span id="bell-count" class="count" hidden></span></button>
       <span id="who"></span>
       <button id="logout" class="small ghost">Salir</button>
     </div>
@@ -92,6 +93,11 @@
         </form>
       </div>
       <div class="panel">
+        <h3>Avisos en este dispositivo</h3>
+        <p id="push-status" class="muted"></p>
+        <button id="push-enable" hidden>Activar avisos del navegador</button>
+      </div>
+      <div class="panel">
         <h3>Cambiar contraseña</h3>
         <form id="pw-form" class="inline">
           <input name="old" type="password" placeholder="Contraseña actual" autocomplete="current-password" required>
@@ -111,6 +117,19 @@
         <h3>Emparejar dispositivo Zigbee</h3>
         <p>Pon el dispositivo en modo emparejamiento y pulsa:</p>
         <button id="permit">Permitir emparejar 2 min</button>
+      </div>
+      <div class="panel">
+        <h3>Notificaciones al móvil</h3>
+        <p class="muted">Los avisos siempre aparecen en la campana del panel. Para recibirlos también en el móvil, instala la app
+          <strong>ntfy</strong> y suscríbete al mismo servidor y tema que pongas aquí.</p>
+        <form id="notify-form">
+          <fieldset class="events"><legend>Qué avisar</legend><div id="notify-events"></div></fieldset>
+          <label class="field">Servidor ntfy <input name="url" type="url" placeholder="http://192.168.1.50:2586 o https://ntfy.sh" maxlength="300"></label>
+          <label class="field">Tema <input name="topic" placeholder="casa_8f3k2" pattern="[A-Za-z0-9_\-]{1,64}" maxlength="64"></label>
+          <label class="field">Token de acceso (opcional) <input name="token" type="password" autocomplete="off" maxlength="200"></label>
+          <p class="muted small-print">Con ntfy.sh el texto de los avisos pasa por su servidor: usa un tema difícil de adivinar o, mejor, tu propio ntfy (ver README).</p>
+          <div class="inline"><button>Guardar</button><button type="button" id="notify-test" class="ghost">Enviar aviso de prueba</button></div>
+        </form>
       </div>
       <div class="panel">
         <h3>Usuarios</h3>
@@ -170,6 +189,14 @@
       <button>Guardar</button>
     </div>
   </form>
+</dialog>
+<dialog id="inbox-dialog">
+  <div class="dialog-head">
+    <h3>Avisos</h3>
+    <button id="inbox-read" class="small ghost">Marcar todo como leído</button>
+    <button id="inbox-close" class="icon" aria-label="Cerrar">✕</button>
+  </div>
+  <ul id="inbox" class="list inbox"></ul>
 </dialog>
 <div id="toast" role="status"></div>
 </body>

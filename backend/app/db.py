@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS history(
 CREATE INDEX IF NOT EXISTS history_idx ON history(device, property, ts);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS device_meta(ieee TEXT PRIMARY KEY, room TEXT, label TEXT);
+CREATE TABLE IF NOT EXISTS notifications(
+  id INTEGER PRIMARY KEY, ts REAL NOT NULL, kind TEXT NOT NULL, level TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
 """
 
 # Columnas añadidas en versiones posteriores (se crean solas en bases de datos existentes)

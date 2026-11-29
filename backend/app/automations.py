@@ -27,7 +27,7 @@ HEADER = """# Automatizaciones y escenas. Se pueden editar desde el panel (admin
 #   {device, property, [to | above | below], [for: segundos]}
 # conditions: {time_after, time_before} | {weekdays: [mon..sun]} | {mode: [..]} | {sun: day|night}
 #             {device, property, is|above|below}
-# actions:    {device, set: {...}}  |  {delay: segundos}
+# actions:    {device, set: {...}}  |  {delay: segundos}  |  {notify: "texto", level: info|warning|alert}
 # enabled: false  desactiva una regla. Una nueva ejecución cancela la anterior en curso.
 
 """
@@ -115,7 +115,9 @@ def validate_rules(data) -> list[dict]:
         for a in acts:
             ok_delay = isinstance(a, dict) and "delay" in a and _num(a["delay"]) and 0 <= a["delay"] <= 86400
             ok_dev = isinstance(a, dict) and a.get("device") and isinstance(a.get("set"), dict) and a["set"]
-            if not (ok_delay or ok_dev):
+            ok_notify = (isinstance(a, dict) and isinstance(a.get("notify"), str) and 0 < len(a["notify"]) <= 300
+                         and a.get("level", "info") in ("info", "warning", "alert"))
+            if not (ok_delay or ok_dev or ok_notify):
                 raise ValueError(f"{rid}: acción inválida {a}")
     return data
 
@@ -127,6 +129,7 @@ class Engine:
         self.tasks: dict[str, asyncio.Task] = {}
         self.pending: dict[str, asyncio.Task] = {}
         self._fired: dict[str, str] = {}
+        self.notifier = None  # lo asigna main (acciones "notify")
         hub.listeners.append(self.on_event)
 
     def load(self) -> None:
@@ -207,6 +210,10 @@ class Engine:
         for a in rule["actions"]:
             if "delay" in a:
                 await asyncio.sleep(a["delay"])
+                continue
+            if "notify" in a:
+                if self.notifier:
+                    await self.notifier.send("automation", rule.get("name", rule["id"]), a["notify"], a.get("level", "info"))
                 continue
             try:
                 await self.hub.set_device(a["device"], a["set"])

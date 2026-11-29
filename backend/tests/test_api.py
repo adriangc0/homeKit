@@ -33,7 +33,8 @@ def client():
     mp.setattr(main, "revalidate_sockets", _noop)
     mp.setattr(main.hub, "publish", _publish)
     db.conn()
-    auth.create_user(ADMIN, ADMIN_PW, "admin")
+    if auth._uid(ADMIN) is None:  # el fixture lo reutilizan varios módulos
+        auth.create_user(ADMIN, ADMIN_PW, "admin")
     with TestClient(main.app) as c:
         c.portal.call(main.hub.handle, "zigbee2mqtt/bridge/devices", json.dumps(DEVICES).encode())
         c.portal.call(main.hub.handle, "zigbee2mqtt/bridge/state", b'{"state":"online"}')

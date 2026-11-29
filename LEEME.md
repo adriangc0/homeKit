@@ -39,6 +39,7 @@ Las soluciones domóticas comerciales (Alexa, Google Home, Tuya/Smart Life, apps
 - Crear automatizaciones desde el propio panel, sin escribir código: *"al atardecer, enciende el salón"*.
 - Cambiar el **modo de la casa** (en casa, fuera, noche, vacaciones). En **vacaciones**, la casa **simula que hay alguien** encendiendo luces al azar por la noche.
 - Ver cuánta **electricidad** gasta cada enchufe y cuánto cuesta.
+- Recibir **avisos en el móvil** si detecta movimiento estando fuera de casa, una fuga de agua, humo o un inicio de sesión sospechoso.
 - Instalarla en el móvil como una app más.
 - Dar acceso a otras personas de casa con su propio usuario, sin permisos de administración.
 - Saber qué ha pasado y quién lo ha hecho, gracias al registro de actividad.

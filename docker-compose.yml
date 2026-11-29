@@ -64,6 +64,24 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Servidor de avisos propio (app ntfy en el móvil): docker compose --profile ntfy up -d
+  # Acceso denegado por defecto; crea usuario y token según el README (sección Notificaciones).
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    profiles: [ntfy]
+    command: serve
+    restart: unless-stopped
+    environment:
+      NTFY_BASE_URL: http://${HOMEKIT_HOST:-localhost}:2586
+      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+      NTFY_AUTH_FILE: /var/lib/ntfy/auth.db
+      NTFY_AUTH_DEFAULT_ACCESS: deny-all
+      NTFY_ENABLE_LOGIN: "true"
+    volumes:
+      - ntfy-data:/var/lib/ntfy
+    ports: ["2586:80"]   # solo LAN: no lo abras en el router (fuera de casa, usa VPN)
+    networks: [iot, edge]
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -87,3 +105,4 @@ volumes:
   backend-data:
   caddy-data:
   caddy-config:
+  ntfy-data:
