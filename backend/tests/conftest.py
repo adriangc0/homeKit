@@ -7,6 +7,7 @@ import tempfile
 _tmp = pathlib.Path(tempfile.mkdtemp(prefix="homekit-test-"))
 shutil.copy(pathlib.Path(__file__).resolve().parents[2] / "config" / "automations.yaml", _tmp / "automations.yaml")
 os.environ.update(DB_PATH=":memory:", AUTOMATIONS_PATH=str(_tmp / "automations.yaml"), COOKIE_SECURE="false",
+                  BACKUP_DIR=str(_tmp / "backups"),
                   MQTT_HOST="127.0.0.1")
 
 import pytest  # noqa: E402

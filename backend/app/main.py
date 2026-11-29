@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from . import auth, db
 from .automations import Engine
+from .backup import Backups
 from .config import settings
 from .history import History, chartable
 from .modes import MODES, Modes
@@ -37,6 +38,7 @@ history = History(hub, settings.history_days)
 modes = Modes(hub)
 notifier = Notifier(hub)
 engine.notifier = notifier
+backups = Backups(engine, hub, modes, notifier, settings.backup_dir, settings.backup_keep)
 presence = PresenceSimulator(hub, engine.tz, settings.latitude, settings.longitude, settings.presence_end)
 clients: dict[WebSocket, str] = {}  # websocket -> token de sesión (para revalidar)
 
@@ -86,7 +88,7 @@ async def lifespan(_app: FastAPI):
     if hub.mode == "vacaciones":
         presence.start()
     tasks = [asyncio.create_task(c) for c in
-             (hub.run(), engine.clock(), history.janitor(), notifier.janitor(), revalidate_sockets())]
+             (hub.run(), engine.clock(), history.janitor(), notifier.janitor(), backups.scheduler(), revalidate_sockets())]
     yield
     for t in tasks:
         t.cancel()
@@ -418,6 +420,39 @@ async def notify_test(user: Admin):
     r = await notifier.send("automation", "Aviso de prueba", f"Enviado por {user['username']} desde el panel de HomeKit.",
                             "info", force=True)
     return {"ntfy": r["ntfy"]}
+
+
+# ---------- Copias de seguridad (admin) ----------
+@app.get("/api/backup")
+def export_backup(user: Admin):
+    db.audit(user["username"], "backup_export")
+    name = f"homekit-config-{time.strftime('%Y%m%d')}.json"
+    return JSONResponse(backups.export(), headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/api/backup/restore")
+async def restore_backup(body: dict[str, Any], user: Admin):
+    try:
+        summary = await backups.restore(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    db.audit(user["username"], "backup_restore", json.dumps(summary))
+    return summary
+
+
+@app.get("/api/backups")
+def list_backups(_: Admin):
+    return backups.list()
+
+
+@app.post("/api/backups")
+async def create_backup(user: Admin):
+    try:
+        path = await asyncio.to_thread(backups.snapshot)
+    except OSError as e:
+        raise HTTPException(500, f"No se pudo crear la copia: {e}") from None
+    db.audit(user["username"], "backup_snapshot", path.name)
+    return backups.list()
 
 
 # ---------- Usuarios y auditoría (admin) ----------

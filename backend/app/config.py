@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     longitude: float = -3.7038
     energy_price: float = 0.15     # €/kWh para estimar costes
     presence_end: str = "23:30"    # hora a la que termina la simulación de presencia
+    backup_dir: str = "/data/backups"   # copias diarias de la BD
+    backup_keep: int = 7
 
 
 settings = Settings()

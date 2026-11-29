@@ -28,7 +28,8 @@ async def _publish(topic, payload):
 @pytest.fixture(scope="module")
 def client():
     mp = pytest.MonkeyPatch()
-    for obj, name in ((main.hub, "run"), (main.engine, "clock"), (main.history, "janitor")):
+    for obj, name in ((main.hub, "run"), (main.engine, "clock"), (main.history, "janitor"),
+                      (main.notifier, "janitor"), (main.backups, "scheduler")):
         mp.setattr(obj, name, _noop)
     mp.setattr(main, "revalidate_sockets", _noop)
     mp.setattr(main.hub, "publish", _publish)
