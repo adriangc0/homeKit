@@ -312,3 +312,8 @@ def test_cannot_revoke_other_users_session(client):
     sid = next(x["id"] for x in victim.get("/api/me/sessions").json() if x["current"])
     assert client.delete(f"/api/me/sessions/{sid}", headers=H).status_code == 404  # IDOR bloqueado
     assert victim.get("/api/me").status_code == 200
+
+
+def test_health_is_public_and_minimal():
+    r = TestClient(main.app).get("/api/health")
+    assert r.status_code == 200 and set(r.json()) == {"status", "mqtt"}

@@ -175,6 +175,12 @@ def logout(request: Request, response: Response):
     return {"ok": True}
 
 
+@app.get("/api/health")
+def health():
+    """Para el healthcheck de Docker. Sin datos sensibles (ni versión ni dispositivos)."""
+    return {"status": "ok", "mqtt": hub.connected}
+
+
 @app.get("/api/me")
 def me(user: User):
     return user

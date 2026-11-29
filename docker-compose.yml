@@ -48,6 +48,12 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   # Dispositivos falsos para probar sin hardware: docker compose --profile sim up -d
   simulator:
@@ -85,7 +91,8 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
-    depends_on: [backend]
+    depends_on:
+      backend: {condition: service_healthy}
     ports: ["80:80", "443:443"]
     environment:
       HOMEKIT_HOST: ${HOMEKIT_HOST:-localhost}
