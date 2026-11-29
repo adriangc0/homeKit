@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#2563eb">
+<meta name="theme-color" content="#CFE0F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1C2740" media="(prefers-color-scheme: dark)">
 <title>HomeKit</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -12,8 +13,9 @@
 </head>
 <body>
 <section id="login" hidden>
-  <form id="login-form" class="panel narrow">
-    <h1>🏠 HomeKit</h1>
+  <form id="login-form" class="login-card">
+    <h1>HomeKit</h1>
+    <p class="muted">Tu casa, controlada desde tu casa.</p>
     <input name="username" placeholder="Usuario" autocomplete="username" required>
     <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" required>
     <input name="code" id="login-code" placeholder="Código 2FA (6 dígitos)" inputmode="numeric"
@@ -24,36 +26,42 @@
 </section>
 
 <div id="app" hidden>
-  <header>
-    <h1>🏠 HomeKit</h1>
-    <label class="mode">Modo <select id="mode" aria-label="Modo de casa"></select></label>
-    <span id="presence" class="pill" hidden title="Simulación de presencia activa">🎭 Presencia</span>
-    <span id="bridge" class="pill">Zigbee: …</span>
-    <span id="sun" class="muted small-text"></span>
-    <span class="spacer"></span>
-    <span id="who"></span>
-    <button id="logout" class="small">Salir</button>
+  <header class="sky" id="sky">
+    <div class="sky-main">
+      <label class="mode-head"><span class="sr-only">Modo de casa</span><select id="mode"></select></label>
+      <p id="summary" class="summary" aria-live="polite"></p>
+    </div>
+    <div id="sun" class="sun"></div>
+    <div class="sky-meta">
+      <span id="bridge" class="chip">Zigbee</span>
+      <span id="presence" class="chip lamp" hidden>Simulando presencia</span>
+      <span class="spacer"></span>
+      <span id="who"></span>
+      <button id="logout" class="small ghost">Salir</button>
+    </div>
   </header>
   <nav class="tabs" role="tablist">
     <button data-tab="home" class="active">Casa</button>
-    <button data-tab="auto">Automatizaciones</button>
+    <button data-tab="auto">Rutinas</button>
     <button data-tab="energy">Energía</button>
-    <button data-tab="account">Mi cuenta</button>
-    <button data-tab="admin" class="admin-only" hidden>Administración</button>
+    <button data-tab="account">Cuenta</button>
+    <button data-tab="admin" class="admin-only" hidden>Admin</button>
   </nav>
   <main>
     <section data-panel="home">
-      <h2>Escenas</h2>
-      <div id="scenes" class="scenes"></div>
+      <h2 class="sr-only">Escenas</h2>
+      <div id="scenes" class="scenes" aria-label="Escenas"></div>
       <div id="rooms"></div>
     </section>
 
     <section data-panel="auto" hidden>
-      <h2>Automatizaciones
-        <button id="new-rule" class="small admin-only" hidden>+ Nueva</button>
-        <button id="reload" class="small admin-only" hidden>Recargar archivo</button>
+      <h2>Rutinas
+        <span class="head-actions">
+          <button id="reload" class="small ghost admin-only" hidden>Recargar archivo</button>
+          <button id="new-rule" class="small admin-only" hidden>Nueva rutina</button>
+        </span>
       </h2>
-      <ul id="automations" class="list"></ul>
+      <div class="panel"><ul id="automations" class="list rules"></ul></div>
     </section>
 
     <section data-panel="energy" hidden>
@@ -63,7 +71,7 @@
     </section>
 
     <section data-panel="account" hidden>
-      <h2>Mi cuenta</h2>
+      <h2>Tu cuenta</h2>
       <div class="panel">
         <h3>Verificación en dos pasos (2FA)</h3>
         <p id="totp-status"></p>
@@ -116,7 +124,7 @@
       </div>
       <div class="panel">
         <h3>Registro de actividad</h3>
-        <ul id="audit" class="list mono"></ul>
+        <ul id="audit" class="list log"></ul>
       </div>
     </section>
   </main>
@@ -125,13 +133,12 @@
 <dialog id="chart-dialog">
   <div class="dialog-head">
     <h3 id="chart-title"></h3>
-    <span class="spacer"></span>
     <select id="chart-prop" aria-label="Propiedad"></select>
     <select id="chart-range" aria-label="Periodo">
       <option value="1">1 h</option><option value="24" selected>24 h</option>
       <option value="168">7 días</option><option value="720">30 días</option>
     </select>
-    <button id="chart-close" class="small" aria-label="Cerrar">✕</button>
+    <button id="chart-close" class="icon" aria-label="Cerrar">✕</button>
   </div>
   <div id="chart" class="chart"></div>
   <details><summary>Ver como tabla</summary><div class="table-wrap"><table id="chart-table"></table></div></details>
@@ -144,9 +151,9 @@
     <label class="field">Habitación <input name="room" maxlength="40" list="room-list"></label>
     <datalist id="room-list"></datalist>
     <div class="dialog-foot">
-      <button type="button" id="dev-remove" class="danger">Quitar de la red Zigbee</button>
+      <button type="button" id="dev-remove" class="ghost danger-text">Quitar de la red Zigbee</button>
       <span class="spacer"></span>
-      <button type="button" id="dev-cancel">Cancelar</button>
+      <button type="button" id="dev-cancel" class="ghost">Cancelar</button>
       <button>Guardar</button>
     </div>
   </form>
@@ -154,12 +161,12 @@
 
 <dialog id="ed-dialog" class="wide">
   <form id="ed-form" method="dialog">
-    <div class="dialog-head"><h3 id="ed-title">Automatización</h3></div>
+    <div class="dialog-head"><h3 id="ed-title">Rutina</h3></div>
     <div id="ed-body"></div>
     <div class="dialog-foot">
-      <button type="button" id="ed-delete" class="danger">Eliminar</button>
+      <button type="button" id="ed-delete" class="ghost danger-text">Eliminar rutina</button>
       <span class="spacer"></span>
-      <button type="button" id="ed-cancel">Cancelar</button>
+      <button type="button" id="ed-cancel" class="ghost">Cancelar</button>
       <button>Guardar</button>
     </div>
   </form>

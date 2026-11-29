@@ -39,8 +39,12 @@ function toast(msg, error = false) {
 }
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
 const isAdmin = () => me && me.role === 'admin';
-const fmt = (v, unit) => v == null ? '—' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : `${v}${unit ? ' ' + unit : ''}`;
-const labelOf = f => f.label || f.name || f.property;
+const fmt = (v, unit) => v == null ? '—' : typeof v === 'boolean' ? (v ? 'Sí' : 'No')
+  : `${typeof v === 'number' ? v.toLocaleString('es-ES', { maximumFractionDigits: 2 }) : v}${unit ? ' ' + unit : ''}`;
+const PROPS = { state: 'Encendido', brightness: 'Brillo', color_temp: 'Tono', temperature: 'Temperatura', humidity: 'Humedad',
+  occupancy: 'Movimiento', presence: 'Presencia', contact: 'Cerrado', battery: 'Batería', power: 'Consumo', energy: 'Energía total',
+  voltage: 'Tensión', current: 'Corriente', illuminance: 'Luz ambiente', linkquality: 'Señal', water_leak: 'Fuga de agua', smoke: 'Humo' };
+const labelOf = f => PROPS[f.property] || f.label || f.name || f.property;
 const devTitle = d => d.label || d.name;
 
 // ---------- Pestañas ----------
@@ -61,7 +65,7 @@ function showLogin() {
 
 async function showApp() {
   $('#login').hidden = true; $('#app').hidden = false;
-  $('#who').textContent = `${me.username} (${me.role})`;
+  $('#who').textContent = me.username;
   $$('.admin-only').forEach(el => (el.hidden = !isAdmin()));
   [info, summary] = await Promise.all([api('/info'), api('/automations')]);
   devices = new Map((await api('/devices')).map(d => [d.name, d]));
@@ -93,57 +97,119 @@ $('#logout').addEventListener('click', guard(async () => { await api('/auth/logo
 // ---------- Cabecera: modo, sol, presencia ----------
 function renderInfo() {
   $('#mode').replaceChildren(...Object.entries(info.modes).map(([k, v]) => h('option', { value: k, selected: k === info.mode }, v)));
-  $('#sun').textContent = info.sunrise ? `☀ ${info.sunrise} · 🌙 ${info.sunset}` : '';
   $('#presence').hidden = !info.presence;
-  $('#price').textContent = info.energy_price;
+  $('#price').textContent = info.energy_price.toLocaleString('es-ES');
+  renderSun();
+}
+
+// Arco solar: dónde está el sol ahora entre el amanecer y el atardecer de hoy
+const minutes = hm => { const [a, b] = hm.split(':').map(Number); return a * 60 + b; };
+function renderSun() {
+  const box = $('#sun');
+  if (!info.sunrise) { box.replaceChildren(); $('#sky').classList.remove('night'); return; }
+  const now = new Date(), cur = now.getHours() * 60 + now.getMinutes();
+  const rise = minutes(info.sunrise), set = minutes(info.sunset);
+  const day = cur >= rise && cur < set, f = Math.min(1, Math.max(0, (cur - rise) / (set - rise)));
+  $('#sky').classList.toggle('night', !day);
+  const W = 220, H = 92, cx = W / 2, r = 86, base = 80;
+  const pt = t => [cx - r * Math.cos(Math.PI * t), base - r * 0.8 * Math.sin(Math.PI * t)];
+  const arc = (a, b) => { let d = ''; for (let i = 0; i <= 40; i++) { const [x, y] = pt(a + (b - a) * i / 40); d += `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`; } return d; };
+  const [ox, oy] = pt(f);
+  const parts = [s('line', { class: 'horizon', x1: 0, x2: W, y1: base, y2: base }), s('path', { class: 'arc', d: arc(0, 1) })];
+  if (day) parts.push(s('path', { class: 'arc-done', d: arc(0, f) }), s('circle', { class: 'orb', cx: ox, cy: oy, r: 9 }));
+  else parts.push(s('circle', { class: 'moon', cx: W - 22, cy: 22, r: 8 }));
+  parts.push(s('text', { x: 0, y: H + 12 }, `Amanecer ${info.sunrise}`),
+    s('text', { x: W, y: H + 12, 'text-anchor': 'end' }, `Atardecer ${info.sunset}`));
+  box.replaceChildren(s('svg', { viewBox: `0 0 ${W} ${H + 14}`, role: 'img',
+    'aria-label': day ? `Es de día. Amanecer a las ${info.sunrise}, atardecer a las ${info.sunset}` : `Es de noche. Amanecerá a las ${info.sunrise}` },
+  ...parts));
+}
+setInterval(() => { if (me) renderSun(); }, 60000);
+
+function renderSummary() {
+  const list = [...devices.values()];
+  const lights = list.filter(d => d.kind === 'light'), on = lights.filter(isOn).length;
+  const offline = list.filter(d => d.available === false).length;
+  const parts = [lights.length ? (on ? `${on} de ${lights.length} luces encendidas` : 'Todas las luces apagadas') : 'Sin luces todavía'];
+  const temp = list.map(d => d.state?.temperature).find(v => typeof v === 'number');
+  if (temp != null) parts.push(`${temp.toLocaleString()} °C dentro`);
+  if (offline) parts.push(`${offline} sin conexión`);
+  $('#summary').textContent = parts.join(', ') + '.';
 }
 $('#mode').addEventListener('change', guard(async e => {
   const r = await api('/mode', { method: 'PUT', body: { mode: e.target.value } });
   info.mode = r.mode; info.presence = r.presence; renderInfo();
-  toast(`Modo: ${info.modes[r.mode]}${r.presence ? ' · simulación de presencia activada' : ''}`);
+  toast(`Modo: ${info.modes[r.mode]}${r.presence ? ', con simulación de presencia' : ''}`);
 }));
 
 // ---------- Dispositivos (agrupados por habitación) ----------
 const send = guard((name, payload) => api(`/devices/${encodeURIComponent(name)}/set`, { method: 'POST', body: payload }));
 
+// Iconos de trazo (SVG en línea: nada externo)
+const ICONS = {
+  power: 'M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0',
+  chart: 'M4 19h16M6 15l4-5 3 3 5-7',
+  edit: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4',
+  sensor: 'M12 4a2 2 0 0 0-2 2v8.3a4 4 0 1 0 4 0V6a2 2 0 0 0-2-2z',
+};
+const icon = name => s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2,
+  'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
+const stateFeat = d => d.features.find(f => f.property === 'state' && f.type === 'binary' && (f.access & 2));
+const isOn = d => { const f = stateFeat(d); return !!f && d.state?.[f.property] === f.value_on; };
+
 function control(d, f, v) {
   const label = labelOf(f), writable = (f.access & 2) !== 0;
   if (writable && f.type === 'binary') {
     const on = v === f.value_on;
-    return h('button', { class: 'toggle' + (on ? ' on' : ''), 'aria-pressed': String(on),
-      onclick: () => send(d.name, { [f.property]: on ? f.value_off : f.value_on }) }, `${label}: ${on ? 'ON' : 'OFF'}`);
+    return h('div', { class: 'switch-row' }, h('span', {}, label),
+      h('button', { class: 'toggle small', 'aria-pressed': String(on), 'aria-label': label,
+        onclick: () => send(d.name, { [f.property]: on ? f.value_off : f.value_on }) }, on ? 'Encendido' : 'Apagado'));
   }
   if (writable && f.type === 'numeric' && f.value_min != null && f.value_max != null) {
-    return h('label', { class: 'row' }, h('span', {}, label),
-      h('input', { type: 'range', min: f.value_min, max: f.value_max, value: v ?? f.value_min, 'aria-label': label,
-        onchange: e => send(d.name, { [f.property]: Number(e.target.value) }) }));
+    const ratio = x => (x - f.value_min) / (f.value_max - f.value_min);
+    const show = x => f.property === 'brightness' ? `${Math.round(ratio(x) * 100)} %`
+      : f.property === 'color_temp' ? (ratio(x) > 0.66 ? 'Cálido' : ratio(x) < 0.33 ? 'Frío' : 'Neutro') : fmt(x, f.unit);
+    const val = v ?? f.value_min, out = h('output', {}, show(val));
+    const input = h('input', { type: 'range', min: f.value_min, max: f.value_max, value: val, 'aria-label': label, 'aria-valuetext': show(val),
+      oninput: e => { const x = Number(e.target.value); out.textContent = show(x); e.target.setAttribute('aria-valuetext', show(x));
+        e.target.style.setProperty('--fill', `${ratio(x) * 100}%`); },
+      onchange: e => send(d.name, { [f.property]: Number(e.target.value) }) });
+    input.style.setProperty('--fill', `${ratio(val) * 100}%`);
+    return h('label', { class: 'slider' }, h('span', {}, label), input, out);
   }
   if (writable && f.type === 'enum') {
-    return h('label', { class: 'row' }, h('span', {}, label),
+    return h('label', { class: 'switch-row' }, h('span', {}, label),
       h('select', { onchange: e => send(d.name, { [f.property]: e.target.value }) },
         (f.values || []).map(o => h('option', { value: o, selected: o === v }, o))));
   }
-  return h('div', { class: 'row' }, h('span', {}, label), h('strong', {}, fmt(v, f.unit)));
+  return h('div', { class: 'reading' }, h('span', {}, label), h('strong', {}, fmt(v, f.unit)));
 }
 
 function card(d) {
-  const st = d.state || {};
-  const dot = d.available === false ? 'off' : d.available ? 'on' : '';
-  return h('article', { class: 'card' + (d.available === false ? ' offline' : '') },
-    h('div', { class: 'card-head' },
-      h('span', { class: 'dot ' + dot, title: d.available === false ? 'Sin conexión' : 'Conectado' }),
-      h('h3', {}, devTitle(d)),
-      h('span', { class: 'card-actions' },
-        d.features.some(chartable) ? h('button', { class: 'small ghost', title: 'Histórico', 'aria-label': 'Ver histórico', onclick: () => openHistory(d) }, '📈') : null,
-        isAdmin() ? h('button', { class: 'small ghost', title: 'Editar', 'aria-label': 'Editar dispositivo', onclick: () => openDevice(d) }, '✎') : null)),
-    h('small', {}, [d.label ? d.name : null, d.vendor, d.model].filter(Boolean).join(' · ')),
-    d.features.map(f => control(d, f, st[f.property])));
+  const st = d.state || {}, power = stateFeat(d), on = isOn(d);
+  // El encendido es el botón grande; en sensores, la primera lectura numérica va destacada
+  const rest = d.features.filter(f => f !== power);
+  const hero = !power && rest.find(f => f.type === 'numeric' && !(f.access & 2) && f.property !== 'battery');
+  const sub = [d.vendor, d.model].filter(Boolean).join(' ') + (d.label ? ` (${d.name})` : '');
+  return h('article', { class: 'tile' + (on ? ' is-on' : '') + (d.available === false ? ' is-offline' : '') },
+    h('div', { class: 'tile-head' },
+      power ? h('button', { class: 'power', 'aria-pressed': String(on), 'aria-label': `${on ? 'Apagar' : 'Encender'} ${devTitle(d)}`,
+        onclick: () => send(d.name, { state: on ? power.value_off : power.value_on }) }, icon('power'))
+        : h('span', { class: 'badge' }, icon('sensor')),
+      h('div', { class: 'tile-title' }, h('h3', { title: d.name }, devTitle(d)), h('p', {}, sub || d.name)),
+      h('span', { class: 'tile-actions' },
+        d.features.some(chartable) ? h('button', { class: 'icon', title: 'Histórico', 'aria-label': `Histórico de ${devTitle(d)}`, onclick: () => openHistory(d) }, icon('chart')) : null,
+        isAdmin() ? h('button', { class: 'icon', title: 'Editar', 'aria-label': `Editar ${devTitle(d)}`, onclick: () => openDevice(d) }, icon('edit')) : null)),
+    hero ? h('div', { class: 'reading big' }, h('span', {}, labelOf(hero)), h('strong', {}, fmt(st[hero.property], hero.unit))) : null,
+    rest.filter(f => f !== hero).map(f => control(d, f, st[f.property])));
 }
 
 function renderDevices() {
   const box = $('#rooms');
   cards.clear();
-  if (!devices.size) return box.replaceChildren(h('p', { class: 'muted' }, 'No hay dispositivos todavía. Empareja uno desde Administración.'));
+  renderSummary();
+  if (!devices.size) return box.replaceChildren(h('div', { class: 'empty-state' }, h('h3', {}, 'Todavía no hay dispositivos'),
+    h('p', { class: 'muted' }, isAdmin() ? 'Ve a Admin, pulsa «Permitir emparejar» y pon el dispositivo en modo emparejamiento.' : 'Pide a un administrador que empareje el primero.')));
   const groups = new Map();
   for (const d of devices.values()) {
     const room = d.room || 'Sin habitación';
@@ -151,16 +217,22 @@ function renderDevices() {
     groups.get(room).push(d);
   }
   const names = [...groups.keys()].sort((a, b) => (a === 'Sin habitación') - (b === 'Sin habitación') || a.localeCompare(b));
-  box.replaceChildren(...names.map(room => h('section', {}, h('h2', {}, room),
-    h('div', { class: 'grid' }, groups.get(room).sort((a, b) => devTitle(a).localeCompare(devTitle(b)))
-      .map(d => { const c = card(d); cards.set(d.name, c); return c; })))));
+  box.replaceChildren(...names.map(room => {
+    const list = groups.get(room), on = list.filter(isOn).length;
+    return h('section', { class: 'room' },
+      h('div', { class: 'room-head' }, h('h2', {}, room), on ? h('p', {}, `${on} encendido${on > 1 ? 's' : ''}`) : null),
+      h('div', { class: 'grid' }, list.sort((a, b) => devTitle(a).localeCompare(devTitle(b)))
+        .map(d => { const c = card(d); cards.set(d.name, c); return c; })));
+  }));
   $('#room-list').replaceChildren(...names.filter(n => n !== 'Sin habitación').map(n => h('option', { value: n })));
 }
 
 function updateCard(name) {
   const d = devices.get(name), old = cards.get(name);
   if (!d || !old) return;
+  const wasOn = old.classList.contains('is-on');
   const c = card(d); old.replaceWith(c); cards.set(name, c);
+  if (wasOn !== isOn(d)) renderDevices(); else renderSummary();  // recalcula contadores de la habitación
 }
 
 // Diálogo de dispositivo (admin): nombre visible, habitación, quitar de la red
@@ -266,7 +338,7 @@ function drawChart(pts, f, hours) {
     const [pt, pv] = pts[a], cx = x(pt), cy = y(pv);
     cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); dot.setAttribute('cx', cx); dot.setAttribute('cy', cy);
     cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
-    tip.hidden = false; tip.textContent = `${fmtT(pt)} · ${fmtV(pv)}`;
+    tip.hidden = false; tip.textContent = `${fmtT(pt)}: ${fmtV(pv)}`;
     tip.style.left = `${cx / W * r.width}px`; tip.style.top = `${cy / H * r.height}px`;
   });
   hit.addEventListener('pointerleave', () => {
@@ -296,13 +368,14 @@ const runRule = guard(async a => {
 
 function renderAutomations() {
   const scenes = summary.filter(a => !a.trigger), autos = summary.filter(a => a.trigger);
-  const editBtn = a => isAdmin() ? h('button', { class: 'small ghost', 'aria-label': `Editar ${a.name}`, onclick: () => openEditor(a.id) }, '✎') : null;
+  const editBtn = a => isAdmin() ? h('button', { class: 'icon', title: 'Editar', 'aria-label': `Editar ${a.name}`, onclick: () => openEditor(a.id) }, icon('edit')) : null;
   $('#scenes').replaceChildren(...(scenes.length ? scenes.map(a => h('span', { class: 'scene' },
-    h('button', { onclick: () => runRule(a) }, `▶ ${a.name}`), editBtn(a)))
-    : [h('p', { class: 'muted' }, 'Sin escenas. Crea una automatización sin disparador.')]));
-  $('#automations').replaceChildren(...autos.map(a => h('li', { class: a.enabled ? '' : 'muted' },
-    h('span', {}, h('strong', {}, a.name), ` — ${describe(a.trigger)}${a.enabled ? '' : ' (desactivada)'}`),
-    h('span', { class: 'card-actions' }, h('button', { class: 'small', onclick: () => runRule(a) }, 'Ejecutar'), editBtn(a)))));
+    h('button', { onclick: () => runRule(a), title: 'Activar escena' }, a.name), editBtn(a)))
+    : [h('p', { class: 'muted' }, 'Las escenas aparecen aquí. Crea una rutina sin disparador en Rutinas.')]));
+  $('#automations').replaceChildren(...(autos.length ? autos.map(a => h('li', { class: a.enabled ? '' : 'off' },
+    h('span', {}, h('strong', {}, a.name), h('span', { class: 'sub' }, describe(a.trigger) + (a.enabled ? '' : ' (desactivada)'))),
+    h('span', { class: 'actions' }, h('button', { class: 'small ghost', onclick: () => runRule(a) }, 'Ejecutar ahora'), editBtn(a))))
+    : [h('li', { class: 'muted' }, 'Todavía no hay rutinas.')]));
 }
 
 async function refreshAutomations() {
@@ -312,7 +385,7 @@ async function refreshAutomations() {
 }
 
 $('#reload').addEventListener('click', guard(async () => {
-  await api('/automations/reload', { method: 'POST' }); await refreshAutomations(); toast('Automatizaciones recargadas');
+  await api('/automations/reload', { method: 'POST' }); await refreshAutomations(); toast('Rutinas recargadas desde el archivo');
 }));
 $('#new-rule').addEventListener('click', () => openEditor(null));
 
@@ -352,7 +425,7 @@ function devProp(obj, pred) {
   ];
 }
 
-const delBtn = fn => h('button', { type: 'button', class: 'small danger', 'aria-label': 'Quitar', onclick: () => { fn(); renderEditor(); } }, '✕');
+const delBtn = fn => h('button', { type: 'button', class: 'icon', title: 'Quitar', 'aria-label': 'Quitar', onclick: () => { fn(); renderEditor(); } }, '✕');
 const opOf = (o, keys) => keys.find(k => k in o) || null;
 
 function triggerRow(r) {
@@ -390,11 +463,11 @@ function conditionRow(conds, i) {
     row.push('de', h('input', { type: 'time', value: c.time_after, oninput: e => (c.time_after = e.target.value) }),
       'a', h('input', { type: 'time', value: c.time_before, oninput: e => (c.time_before = e.target.value) }));
   }
-  if (type === 'weekdays') row.push(...DAYS.map(([d, l]) => h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: c.weekdays.includes(d),
+  if (type === 'weekdays') row.push(...DAYS.map(([d, l]) => h('label', { class: 'chip-check' }, h('input', { type: 'checkbox', checked: c.weekdays.includes(d),
     onchange: e => { c.weekdays = DAYS.map(x => x[0]).filter(x => (x === d ? e.target.checked : c.weekdays.includes(x))); } }), l)));
   if (type === 'mode') {
     c.mode = Array.isArray(c.mode) ? c.mode : [c.mode];
-    row.push(...Object.entries(info.modes).map(([k, l]) => h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: c.mode.includes(k),
+    row.push(...Object.entries(info.modes).map(([k, l]) => h('label', { class: 'chip-check' }, h('input', { type: 'checkbox', checked: c.mode.includes(k),
       onchange: e => { c.mode = Object.keys(info.modes).filter(x => (x === k ? e.target.checked : c.mode.includes(x))); } }), l)));
   }
   if (type === 'sun') row.push(sel([['night', 'Es de noche'], ['day', 'Es de día']], c.sun, v => (c.sun = v)));
@@ -424,7 +497,7 @@ function actionRow(acts, i) {
         onchange: e => { if (e.target.checked) a.set[f.property] = null; else delete a.set[f.property]; renderEditor(); } }),
       labelOf(f), f.property in a.set ? valueInput(f, a.set[f.property], v => (a.set[f.property] = v)) : null))));
   }
-  row.push(h('span', { class: 'card-actions' },
+  row.push(h('span', { class: 'actions' },
     i > 0 ? h('button', { type: 'button', class: 'small ghost', 'aria-label': 'Subir', onclick: () => { [acts[i - 1], acts[i]] = [acts[i], acts[i - 1]]; renderEditor(); } }, '↑') : null,
     delBtn(() => acts.splice(i, 1))));
   return h('div', { class: 'ed-row' }, row);
@@ -438,13 +511,13 @@ function renderEditor() {
       h('label', { class: 'field' }, 'Identificador', h('input', { value: r.id || '', required: true, pattern: '[a-zA-Z0-9_\\-]{1,64}',
         disabled: edId !== null, title: 'Letras, números, _ o -', oninput: e => (r.id = e.target.value) })),
       h('label', { class: 'field' }, 'Nombre', h('input', { value: r.name || '', maxLength: 80, oninput: e => (r.name = e.target.value) })),
-      h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: r.enabled !== false,
+      h('label', { class: 'chip-check' }, h('input', { type: 'checkbox', checked: r.enabled !== false,
         onchange: e => { if (e.target.checked) delete r.enabled; else r.enabled = false; } }), 'Activada')),
     h('h4', {}, 'Cuándo'), triggerRow(r),
-    h('h4', {}, 'Solo si… (opcional)'), r.conditions.map((_, i) => conditionRow(r.conditions, i)),
-    h('button', { type: 'button', class: 'small', onclick: () => { r.conditions.push({ time_after: '20:00', time_before: '08:00' }); renderEditor(); } }, '+ Condición'),
-    h('h4', {}, 'Qué hacer'), r.actions.map((_, i) => actionRow(r.actions, i)),
-    h('button', { type: 'button', class: 'small', onclick: () => { r.actions.push({ device: null, set: {} }); renderEditor(); } }, '+ Acción'));
+    h('h4', {}, 'Solo si… (opcional)'), ...r.conditions.map((_, i) => conditionRow(r.conditions, i)),
+    h('button', { type: 'button', class: 'small ghost', onclick: () => { r.conditions.push({ time_after: '20:00', time_before: '08:00' }); renderEditor(); } }, 'Añadir condición'),
+    h('h4', {}, 'Qué hacer'), ...r.actions.map((_, i) => actionRow(r.actions, i)),
+    h('button', { type: 'button', class: 'small ghost', onclick: () => { r.actions.push({ device: null, set: {} }); renderEditor(); } }, 'Añadir acción'));
 }
 
 function openEditor(id) {
@@ -452,7 +525,7 @@ function openEditor(id) {
   const rule = rules.find(x => x.id === id);
   ed = rule ? clone(rule) : { id: '', name: '', trigger: null, actions: [{ device: null, set: {} }] };
   if (!('trigger' in ed)) ed.trigger = null;
-  $('#ed-title').textContent = rule ? `Editar: ${rule.name || rule.id}` : 'Nueva automatización';
+  $('#ed-title').textContent = rule ? `Editar ${rule.name || rule.id}` : 'Nueva rutina';
   $('#ed-delete').hidden = !rule;
   renderEditor();
   $('#ed-dialog').showModal();
@@ -472,33 +545,34 @@ $('#ed-form').addEventListener('submit', guard(async e => {
   if (!r.name) delete r.name;
   const next = edId === null ? [...rules, r] : rules.map(x => (x.id === edId ? r : x));
   await saveRules(next);
-  $('#ed-dialog').close(); toast('Automatización guardada');
+  $('#ed-dialog').close(); toast('Rutina guardada');
 }));
 $('#ed-cancel').addEventListener('click', () => $('#ed-dialog').close());
 $('#ed-delete').addEventListener('click', guard(async () => {
-  if (!confirm('¿Eliminar esta automatización?')) return;
+  if (!confirm('¿Eliminar esta rutina?')) return;
   await saveRules(rules.filter(x => x.id !== edId));
-  $('#ed-dialog').close(); toast('Automatización eliminada');
+  $('#ed-dialog').close(); toast('Rutina eliminada');
 }));
 
 // ---------- Energía ----------
 const loadEnergy = guard(async () => {
   const rows = await api('/energy');
   if (!rows.length) return $('#energy').replaceChildren(h('p', { class: 'muted' }, 'No hay enchufes con medición de consumo.'));
-  const tot = k => rows.reduce((s, r) => s + r[k], 0);
-  const tile = (label, value) => h('div', { class: 'tile' }, h('small', {}, label), h('strong', {}, value));
+  const tot = k => rows.reduce((acc, r) => acc + r[k], 0);
+  const n2 = x => x.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const stat = (label, value, main) => h('div', { class: 'stat' + (main ? ' main' : '') }, h('span', {}, label), h('strong', {}, value));
   $('#energy').replaceChildren(
-    h('div', { class: 'tiles' }, tile('Hoy', `${tot('today').toFixed(2)} kWh`), tile('7 días', `${tot('week').toFixed(2)} kWh`),
-      tile('30 días', `${tot('month').toFixed(2)} kWh`), tile('Coste 30 días', `${tot('cost_month').toFixed(2)} €`)),
+    h('div', { class: 'tiles' }, stat('Hoy', `${n2(tot('today'))} kWh`, true), stat('Últimos 7 días', `${n2(tot('week'))} kWh`),
+      stat('Últimos 30 días', `${n2(tot('month'))} kWh`), stat('Coste estimado en 30 días', `${n2(tot('cost_month'))} €`)),
     h('table', {}, h('tr', {}, ['Dispositivo', 'Ahora', 'Hoy', '7 días', '30 días', 'Coste 30 d'].map(t => h('th', {}, t))),
-      rows.map(r => h('tr', {}, h('td', {}, r.label || r.device), h('td', {}, fmt(r.power, 'W')), h('td', {}, `${r.today} kWh`),
-        h('td', {}, `${r.week} kWh`), h('td', {}, `${r.month} kWh`), h('td', {}, `${r.cost_month.toFixed(2)} €`)))));
+      rows.map(r => h('tr', {}, h('td', {}, r.label || r.device), h('td', {}, fmt(r.power, 'W')), h('td', {}, `${n2(r.today)} kWh`),
+        h('td', {}, `${n2(r.week)} kWh`), h('td', {}, `${n2(r.month)} kWh`), h('td', {}, `${n2(r.cost_month)} €`)))));
 });
 
 // ---------- Mi cuenta ----------
 function renderAccount() {
   const on = !!me.totp_enabled;
-  $('#totp-status').textContent = on ? '✅ Activada' : '⚠️ Desactivada. Es muy recomendable activarla.';
+  $('#totp-status').textContent = on ? 'Activada. Al entrar se te pedirá un código de tu app.' : 'Desactivada. Actívala para que nadie pueda entrar solo con tu contraseña.';
   $('#totp-start').hidden = on; $('#totp-disable').hidden = !on; $('#totp-setup').hidden = true;
 }
 $('#totp-start').addEventListener('click', guard(async () => {
@@ -522,11 +596,14 @@ $('#pw-form').addEventListener('submit', guard(async e => {
   e.target.reset(); toast('Contraseña cambiada. Vuelve a iniciar sesión.'); showLogin();
 }));
 
-const when = ts => new Date(ts * 1000).toLocaleString();
+const when = ts => new Date(ts * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+const browserOf = ua => !ua ? 'Navegador desconocido' : /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome'
+  : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : ua.split(/[ /]/)[0];
 const loadSessions = guard(async () => {
   const list = await api('/me/sessions');
   $('#sessions').replaceChildren(...list.map(sn => h('li', {},
-    h('span', {}, h('strong', {}, sn.current ? 'Esta sesión' : (sn.ip || '?')), ` — ${(sn.ua || '').slice(0, 60)} · desde ${sn.created ? when(sn.created) : '?'}`),
+    h('span', {}, h('strong', {}, sn.current ? 'Este dispositivo' : (sn.ip || 'IP desconocida')),
+      h('span', { class: 'sub' }, `${browserOf(sn.ua)}, desde ${sn.created ? when(sn.created) : 'antes de la actualización'}`)),
     sn.current ? null : h('button', { class: 'small danger', onclick: guard(async () => { await api(`/me/sessions/${sn.id}`, { method: 'DELETE' }); loadSessions(); }) }, 'Cerrar'))));
 });
 $('#revoke-others').addEventListener('click', guard(async () => {
@@ -536,12 +613,13 @@ $('#revoke-others').addEventListener('click', guard(async () => {
 // ---------- Administración ----------
 const loadUsers = guard(async () => {
   const users = await api('/users');
-  $('#users').replaceChildren(...users.map(u => h('li', {}, h('span', {}, `${u.username} (${u.role})${u.totp_enabled ? ' 🔐' : ''}`),
-    u.id === me.id ? h('em', { class: 'muted' }, 'tú') : h('span', { class: 'card-actions' },
-      h('button', { class: 'small', onclick: guard(async () => {
+  $('#users').replaceChildren(...users.map(u => h('li', {}, h('span', {}, h('strong', {}, u.username),
+    h('span', { class: 'sub' }, `${u.role === 'admin' ? 'Administrador' : 'Usuario'}${u.totp_enabled ? ', con 2FA' : ''}`)),
+    u.id === me.id ? h('span', { class: 'muted' }, 'Tú') : h('span', { class: 'actions' },
+      h('button', { class: 'small ghost', onclick: guard(async () => {
         await api(`/users/${u.id}`, { method: 'PATCH', body: { role: u.role === 'admin' ? 'user' : 'admin' } }); loadUsers(); loadAudit();
       }) }, u.role === 'admin' ? 'Hacer usuario' : 'Hacer admin'),
-      u.totp_enabled ? h('button', { class: 'small', onclick: guard(async () => {
+      u.totp_enabled ? h('button', { class: 'small ghost', onclick: guard(async () => {
         if (!confirm(`¿Quitar la 2FA de ${u.username}?`)) return;
         await api(`/users/${u.id}/reset-2fa`, { method: 'POST' }); loadUsers(); loadAudit();
       }) }, 'Quitar 2FA') : null,
@@ -557,7 +635,8 @@ $('#user-form').addEventListener('submit', guard(async e => {
 }));
 const loadAudit = guard(async () => {
   const rows = await api('/audit?limit=200');
-  $('#audit').replaceChildren(...rows.map(r => h('li', {}, `${when(r.ts)}  ${r.username ?? '-'}  ${r.action}  ${r.detail ?? ''}`)));
+  $('#audit').replaceChildren(...rows.map(r => h('li', {}, h('span', {}, when(r.ts)), h('strong', {}, r.username ?? 'sistema'),
+    h('span', {}, `${r.action} ${r.detail ?? ''}`))));
 });
 
 // ---------- Tiempo real ----------
@@ -572,13 +651,13 @@ function connectWs() {
       if (!d) return;
       if (m.state) d.state = m.state;
       if ('available' in m) {
-        if (d.available !== false && m.available === false) toast(`⚠️ ${devTitle(d)} se ha desconectado`, true);
+        if (d.available !== false && m.available === false) toast(`${devTitle(d)} se ha desconectado`, true);
         d.available = m.available;
       }
       updateCard(m.device);
     } else if (m.type === 'bridge') {
-      $('#bridge').textContent = `Zigbee: ${m.online ? 'en línea' : 'desconectado'}`;
-      $('#bridge').className = 'pill ' + (m.online ? 'ok' : 'bad');
+      $('#bridge').textContent = m.online ? 'Zigbee conectado' : 'Zigbee desconectado';
+      $('#bridge').className = 'chip ' + (m.online ? 'ok' : 'bad');
     } else if (m.type === 'mode') {
       info.mode = m.mode; api('/info').then(i => { info = i; renderInfo(); }).catch(() => {});
     } else if (m.type === 'bridge_event' && m.data && m.data.type === 'device_joined') {

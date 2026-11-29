@@ -5,3 +5,4 @@ httpx>=0.27
 amqtt>=0.11      # broker MQTT para scripts/dev.py
 bandit>=1.7      # análisis estático de seguridad
 pip-audit>=2.7   # vulnerabilidades conocidas en dependencias
+playwright>=1.45  # capturas para revisión visual (scripts/ui_screenshots.py)

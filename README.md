@@ -15,6 +15,14 @@ Sistema domótico propio que funciona **sin nube**: tus bombillas, enchufes y se
 | **Cuentas** | Usuarios con roles, 2FA (TOTP), cambio de contraseña, **sesiones abiertas** con cierre remoto, registro de actividad |
 | **App móvil** | Se puede instalar en el móvil (PWA) y se adapta al modo oscuro |
 
+## Diseño
+
+El panel sigue el concepto **"la casa y la luz"**. En la cabecera hay un cielo con un **arco solar** real: marca dónde está el sol entre el amanecer y el atardecer, y se oscurece de noche. El nombre del modo es a la vez el titular y el selector para cambiarlo. Las luces **encendidas brillan en ámbar**, y el resto de la interfaz es sobria.
+
+Usa fuentes del sistema (redondeadas en los titulares), sin recursos externos. Tiene modo claro y oscuro, y en el móvil las pestañas pasan a una barra inferior. El foco del teclado es visible y se respeta la preferencia de reducir animaciones.
+
+Para revisar el diseño hay capturas automáticas: `HK_PASSWORD=... python scripts/ui_screenshots.py salida/`.
+
 ## Arquitectura
 
 ```
