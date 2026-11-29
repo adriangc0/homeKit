@@ -125,6 +125,19 @@ docker compose pull && docker compose up -d --build                # actualizar
 
 **Confiar en el certificado local**: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .` e instálalo en tus dispositivos.
 
+## Usarlo con un Home Assistant que ya tienes
+
+Si tus dispositivos ya funcionan en Home Assistant (con ZHA, Zigbee2MQTT o Wi-Fi), HomeKit puede usarlos **sin desemparejar nada**. Se conecta a la API WebSocket local de Home Assistant e importa luces, enchufes, interruptores, sensores y sensores binarios, agrupados por dispositivo y con las **áreas como habitaciones**. Las órdenes viajan como llamadas de servicio.
+
+1. En Home Assistant: **Perfil → Seguridad → Tokens de acceso de larga duración → Crear token**. Para agrupar por dispositivo y área, el token debe ser de un usuario administrador.
+2. Arranca HomeKit con estas variables:
+   ```bash
+   HA_URL=http://IP-DE-HOME-ASSISTANT:8123  HA_TOKEN=el_token  READ_ONLY=1  SIM=0  python ../scripts/dev.py
+   ```
+   - `READ_ONLY=1`: HomeKit ve todo pero **no envía ninguna orden**. Así puedes probar sin riesgo sobre una casa en uso. Quítalo cuando quieras controlar.
+   - `SIM=0`: desactiva los dispositivos simulados.
+   - En Docker, pon `HA_URL`, `HA_TOKEN` y `READ_ONLY` en `.env` y en el `environment` del backend. Como el backend no tiene salida de su red interna, añade también `docker-compose.egress.yml` o una red que llegue a Home Assistant.
+
 ## Notificaciones al móvil
 
 Los avisos siempre aparecen en la **campana del panel**. Para recibirlos también en el móvil se usa la app **ntfy** (Android/iOS, código abierto). Se configura en **Admin, Notificaciones al móvil**, donde también eliges qué avisar.

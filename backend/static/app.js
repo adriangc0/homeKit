@@ -99,6 +99,12 @@ $('#logout').addEventListener('click', guard(async () => { await api('/auth/logo
 function renderInfo() {
   $('#mode').replaceChildren(...Object.entries(info.modes).map(([k, v]) => h('option', { value: k, selected: k === info.mode }, v)));
   $('#presence').hidden = !info.presence;
+  $('#ro').hidden = !info.read_only;
+  $('#ha').hidden = info.ha == null;
+  if (info.ha != null) {
+    $('#ha').textContent = info.ha ? 'Home Assistant conectado' : 'Home Assistant desconectado';
+    $('#ha').className = 'chip ' + (info.ha ? 'ok' : 'bad');
+  }
   $('#price').textContent = info.energy_price.toLocaleString('es-ES');
   renderSun();
 }
@@ -741,7 +747,10 @@ function connectWs() {
   const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`);
   sock.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.type === 'devices') { devices = new Map(m.devices.map(d => [d.name, d])); renderDevices(); }
+    if (m.type === 'devices') {
+      devices = new Map(m.devices.map(d => [d.name, d])); renderDevices();
+      if (info.ha === false) api('/info').then(i => { info = i; renderInfo(); }).catch(() => {});  // HA acaba de conectar
+    }
     else if (m.type === 'state' || m.type === 'availability') {
       const d = devices.get(m.device);
       if (!d) return;
@@ -752,6 +761,7 @@ function connectWs() {
       }
       updateCard(m.device);
     } else if (m.type === 'bridge') {
+      $('#bridge').hidden = false;
       $('#bridge').textContent = m.online ? 'Zigbee conectado' : 'Zigbee desconectado';
       $('#bridge').className = 'chip ' + (m.online ? 'ok' : 'bad');
     } else if (m.type === 'notification') {

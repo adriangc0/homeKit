@@ -40,6 +40,9 @@ services:
       LATITUDE: ${LATITUDE:-40.4168}
       LONGITUDE: ${LONGITUDE:--3.7038}
       ENERGY_PRICE: ${ENERGY_PRICE:-0.15}
+      HA_URL: ${HA_URL:-}          # opcional: puente con un Home Assistant existente
+      HA_TOKEN: ${HA_TOKEN:-}
+      READ_ONLY: ${READ_ONLY:-false}
     volumes:
       - backend-data:/data
       - ./config:/config   # escribible: el editor del panel guarda aquí automations.yaml (+ .bak)

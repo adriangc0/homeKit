@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     backup_dir: str = "/data/backups"   # copias diarias de la BD
     backup_keep: int = 7
     discovery_prefix: str = "homeassistant"   # autodescubrimiento de dispositivos Wi-Fi
+    ha_url: str = ""         # p. ej. http://192.168.1.50:8123 (puente con Home Assistant)
+    ha_token: str = ""       # token de acceso de larga duración de Home Assistant
+    read_only: bool = False  # True: HomeKit no envía ninguna orden (para probar sin riesgo)
 
 
 settings = Settings()

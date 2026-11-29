@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "backend" / "dev-data"
 DATA.mkdir(exist_ok=True)
 os.environ.update(
-    MQTT_HOST="127.0.0.1", SIM_WIFI="1", MQTT_USER="", MQTT_PASSWORD="", COOKIE_SECURE="false",
+    MQTT_HOST="127.0.0.1", MQTT_USER="", MQTT_PASSWORD="", COOKIE_SECURE="false",
     DB_PATH=str(DATA / "homekit.db"), BACKUP_DIR=str(DATA / "backups"), AUTOMATIONS_PATH=str(ROOT / "config" / "automations.yaml"),
 )
 sys.path.insert(0, str(ROOT / "backend"))
@@ -23,6 +23,10 @@ if sys.platform == "win32":  # paho-mqtt necesita el bucle "selector" en Windows
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 PORT = int(os.environ.get("PORT", "8000"))
+# SIM=0 desactiva los dispositivos simulados (p. ej. al conectar con un Home Assistant real: HA_URL, HA_TOKEN, READ_ONLY=1)
+SIM = os.environ.get("SIM", "1") == "1"
+if SIM:
+    os.environ.setdefault("SIM_WIFI", "1")
 
 
 async def run_simulator() -> None:
@@ -53,10 +57,13 @@ async def main() -> None:
         auth.create_user("admin", pw, "admin")
         print(f"\n  Usuario creado ->  admin / {pw}\n")
 
-    sim = asyncio.create_task(run_simulator())
+    sim = asyncio.create_task(run_simulator()) if SIM else None
+    if os.environ.get("HA_URL"):
+        print(f"  Home Assistant: {os.environ['HA_URL']}  (solo lectura: {os.environ.get('READ_ONLY', '0')})")
     print(f"  Panel: http://localhost:{PORT}\n")
     await uvicorn.Server(uvicorn.Config("app.main:app", host="127.0.0.1", port=PORT, log_level="warning")).serve()
-    sim.cancel()
+    if sim:
+        sim.cancel()
     await broker.shutdown()
 
 

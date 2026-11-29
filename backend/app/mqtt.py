@@ -64,6 +64,8 @@ class Hub:
         self.states: dict[str, dict] = {}
         self.available: dict[str, bool] = {}
         self.bridge_online = False
+        self.bridge_seen = False                   # ¿hay Zigbee2MQTT? (si no, el panel no muestra su estado)
+        self.read_only = False                     # modo solo lectura: ninguna orden sale de HomeKit
         self.mode = "casa"                     # modo de casa actual (lo gestiona modes.Modes)
         self.meta: dict[str, dict] = {}        # ieee -> {room, label} (lo carga main desde la BD)
         self.listeners: list[Listener] = []
@@ -79,7 +81,7 @@ class Hub:
     def device_view(self, name: str) -> dict:
         d = {k: v for k, v in self.devices[name].items() if not k.startswith("_")}
         meta = self.meta.get(d.get("ieee") or "", {})
-        return {**d, "room": meta.get("room"), "label": meta.get("label"),
+        return {**d, "room": meta.get("room") or self.devices[name].get("_room"), "label": meta.get("label"),
                 "state": self.states.get(name, {}), "available": self.available.get(name)}
 
     def snapshot(self) -> list[dict]:
@@ -140,7 +142,7 @@ class Hub:
                 }
             await self.emit({"type": "devices"})
         elif rest == "bridge/state":
-            self.bridge_online = value == "online"
+            self.bridge_online, self.bridge_seen = value == "online", True
             await self.emit({"type": "bridge", "online": self.bridge_online})
         elif rest == "bridge/event":
             await self.emit({"type": "bridge_event", "data": data})
@@ -165,11 +167,17 @@ class Hub:
                 await self._client.subscribe(topic)
 
     async def publish_raw(self, topic: str, payload: str) -> None:
+        self._check_writable()
         if not self._client:
             raise RuntimeError("MQTT no conectado")
         await self._client.publish(topic, payload)
 
+    def _check_writable(self) -> None:
+        if self.read_only:
+            raise RuntimeError("Modo solo lectura: HomeKit no envía órdenes (desactiva READ_ONLY para controlar)")
+
     async def publish(self, topic: str, payload: Any) -> None:
+        self._check_writable()
         if not self._client:
             raise RuntimeError("MQTT no conectado")
         await self._client.publish(topic, json.dumps(payload))
@@ -179,9 +187,8 @@ class Hub:
         if not dev:
             raise ValueError(f"Dispositivo desconocido: {name}")
         clean = validate_command(dev["features"], payload)
+        self._check_writable()
         if dev.get("adapter"):
-            if not self._client:
-                raise RuntimeError("MQTT no conectado")
             await self.adapters[dev["adapter"]].command(name, clean)
         else:
             await self.publish(f"{self.base}/{name}/set", clean)

@@ -19,6 +19,7 @@ from . import auth, db
 from .automations import Engine
 from .backup import Backups
 from .discovery import Discovery
+from .homeassistant import HomeAssistantBridge
 from .config import settings
 from .history import History, chartable
 from .modes import MODES, Modes
@@ -37,6 +38,8 @@ hub = Hub()
 engine = Engine(hub, settings.automations_path, settings.timezone, settings.latitude, settings.longitude)
 history = History(hub, settings.history_days)
 discovery = Discovery(hub, settings.discovery_prefix)
+hub.read_only = settings.read_only
+ha = HomeAssistantBridge(hub, settings.ha_url, settings.ha_token) if settings.ha_url and settings.ha_token else None
 modes = Modes(hub)
 notifier = Notifier(hub)
 engine.notifier = notifier
@@ -89,8 +92,10 @@ async def lifespan(_app: FastAPI):
         log.error("No se pudieron cargar las automatizaciones: %s", e)
     if hub.mode == "vacaciones":
         presence.start()
-    tasks = [asyncio.create_task(c) for c in
-             (hub.run(), engine.clock(), history.janitor(), notifier.janitor(), backups.scheduler(), revalidate_sockets())]
+    coros = [hub.run(), engine.clock(), history.janitor(), notifier.janitor(), backups.scheduler(), revalidate_sockets()]
+    if ha:
+        coros.append(ha.run())
+    tasks = [asyncio.create_task(c) for c in coros]
     yield
     for t in tasks:
         t.cancel()
@@ -191,7 +196,8 @@ def info(_: User):
     now = engine.now()
     times = sun_times(now.date(), settings.latitude, settings.longitude, engine.tz)
     return {"version": VERSION, "modes": MODES, "mode": hub.mode, "mqtt": hub.connected,
-            "bridge": hub.bridge_online, "presence": presence.active, "energy_price": settings.energy_price,
+            "bridge": hub.bridge_online, "presence": presence.active, "read_only": hub.read_only,
+            "ha": ha.connected if ha else None, "energy_price": settings.energy_price,
             "sunrise": times[0].strftime("%H:%M") if times else None,
             "sunset": times[1].strftime("%H:%M") if times else None}
 
@@ -546,7 +552,8 @@ async def ws_endpoint(ws: WebSocket):
         return
     await ws.accept()
     clients[ws] = token
-    await ws.send_json({"type": "bridge", "online": hub.bridge_online})
+    if hub.bridge_seen:
+        await ws.send_json({"type": "bridge", "online": hub.bridge_online})
     try:
         while True:
             await ws.receive_text()
